@@ -1,0 +1,2186 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Metrópole 3D Pro — Simulador de Construção e Gestão de Cidades</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      font-family: 'Inter', sans-serif;
+      background: #0b1120;
+      color: #f8fafc;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 0;
+    }
+
+    #canvas-container canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      outline: none;
+    }
+
+    .glass {
+      background: rgba(15, 23, 42, 0.82);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      box-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.6);
+    }
+
+    .glass-dark {
+      background: rgba(9, 14, 28, 0.92);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.8);
+    }
+
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.4);
+      border-radius: 999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.35);
+      border-radius: 999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb:hover {
+      background: rgba(148, 163, 184, 0.55);
+    }
+
+    @keyframes floatUpFade {
+      0% { opacity: 1; transform: translate(-50%, 0) scale(0.95); }
+      20% { opacity: 1; transform: translate(-50%, -14px) scale(1.06); }
+      100% { opacity: 0; transform: translate(-50%, -56px) scale(0.98); }
+    }
+    .floating-text {
+      position: fixed;
+      pointer-events: none;
+      z-index: 70;
+      font-weight: 800;
+      font-size: 0.92rem;
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
+      animation: floatUpFade 1.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      white-space: nowrap;
+    }
+
+    .tool-btn {
+      transition: all 0.16s ease;
+    }
+    .tool-btn:hover {
+      transform: translateY(-2px);
+      background: rgba(51, 65, 85, 0.9);
+    }
+    .tool-btn.active {
+      background: linear-gradient(135deg, rgba(14, 165, 233, 0.35), rgba(37, 99, 235, 0.45));
+      border-color: #38bdf8;
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35), 0 8px 18px rgba(14, 165, 233, 0.25);
+      transform: translateY(-3px);
+    }
+
+    .cat-tab {
+      transition: all 0.15s ease;
+    }
+    .cat-tab.active {
+      background: #0284c7;
+      color: #ffffff;
+      border-color: #38bdf8;
+    }
+
+    #mayor-panel {
+      transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
+    }
+    #mayor-panel.collapsed {
+      transform: translateX(calc(100% + 24px));
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    @keyframes toastIn {
+      from { opacity: 0; transform: translateY(-10px) scale(0.96); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .toast-item {
+      animation: toastIn 0.25s ease forwards;
+    }
+  </style>
+</head>
+<body>
+  <!-- ======================================================================
+       CANVAS 3D PRINCIPAL
+       ====================================================================== -->
+  <div id="canvas-container"></div>
+
+  <!-- ======================================================================
+       HUD SUPERIOR (GLASSMORPHISM)
+       ====================================================================== -->
+  <header class="fixed top-2.5 left-2.5 right-2.5 z-30 pointer-events-none flex flex-wrap items-center justify-between gap-2">
+    <!-- Bloco Esquerdo: Nome, Nível & Data -->
+    <div class="glass pointer-events-auto rounded-2xl px-3 py-1.5 flex items-center gap-2.5">
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-400 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/30 text-lg shrink-0">
+        🏙️
+      </div>
+      <div>
+        <div class="flex items-center gap-1.5">
+          <input
+            id="city-name-input"
+            type="text"
+            value="Nova Metrópole"
+            maxlength="22"
+            title="Clique para editar o nome da cidade"
+            class="bg-transparent text-white font-bold text-sm outline-none border-b border-transparent focus:border-cyan-400 w-32 transition"
+          />
+          <span id="city-level-badge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-400/30">
+            Vila
+          </span>
+        </div>
+        <div class="flex items-center gap-2 mt-0.5 text-[11px] text-slate-400 font-semibold">
+          <span id="hud-date" class="text-cyan-300">Jul / 2026</span>
+          <span>•</span>
+          <span id="city-level-next">Próx: 120 hab</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bloco Central: Indicadores em Tempo Real -->
+    <div class="glass pointer-events-auto rounded-2xl px-3 py-1.5 flex items-center gap-3 sm:gap-4 flex-wrap">
+      <!-- Dinheiro -->
+      <div class="flex items-center gap-1.5" title="Dinheiro em Caixa e Balanço Mensal">
+        <span class="text-base">💰</span>
+        <div>
+          <div id="hud-money" class="text-xs sm:text-sm font-extrabold text-emerald-400 leading-tight">R$ 35.000</div>
+          <div id="hud-cashflow" class="text-[10px] font-semibold text-emerald-300">+R$ 0/mês</div>
+        </div>
+      </div>
+
+      <div class="h-6 w-px bg-slate-700/80 hidden sm:block"></div>
+
+      <!-- População -->
+      <div class="flex items-center gap-1.5" title="População Atual / Capacidade">
+        <span class="text-base">👥</span>
+        <div>
+          <div class="text-xs sm:text-sm font-extrabold text-white leading-tight">
+            <span id="hud-pop">0</span><span class="text-[10px] text-slate-400 font-medium">/<span id="hud-cap">0</span></span>
+          </div>
+          <div id="hud-pop-growth" class="text-[10px] font-semibold text-cyan-300">+0/mês</div>
+        </div>
+      </div>
+
+      <div class="h-6 w-px bg-slate-700/80 hidden sm:block"></div>
+
+      <!-- Satisfação -->
+      <div class="flex items-center gap-1.5" title="Satisfação Geral dos Moradores">
+        <span id="hud-happy-icon" class="text-base">😄</span>
+        <div>
+          <div id="hud-happy" class="text-xs sm:text-sm font-extrabold text-emerald-400 leading-tight">82%</div>
+          <div class="text-[10px] text-slate-400 font-medium">Satisfação</div>
+        </div>
+      </div>
+
+      <div class="h-6 w-px bg-slate-700/80 hidden md:block"></div>
+
+      <!-- Energia -->
+      <div class="hidden md:flex items-center gap-1.5" title="Consumo / Produção de Energia (MW)">
+        <span class="text-base">⚡</span>
+        <div>
+          <div id="hud-energy" class="text-xs sm:text-sm font-extrabold text-amber-300 leading-tight">0/60 MW</div>
+          <div class="text-[10px] text-slate-400 font-medium">Energia</div>
+        </div>
+      </div>
+
+      <!-- Água -->
+      <div class="hidden md:flex items-center gap-1.5" title="Consumo / Produção de Água (mil L)">
+        <span class="text-base">💧</span>
+        <div>
+          <div id="hud-water" class="text-xs sm:text-sm font-extrabold text-sky-300 leading-tight">0/60 kL</div>
+          <div class="text-[10px] text-slate-400 font-medium">Água</div>
+        </div>
+      </div>
+
+      <!-- Empregos -->
+      <div class="hidden lg:flex items-center gap-1.5" title="Taxa de Emprego">
+        <span class="text-base">💼</span>
+        <div>
+          <div id="hud-jobs" class="text-xs sm:text-sm font-extrabold text-purple-300 leading-tight">100%</div>
+          <div class="text-[10px] text-slate-400 font-medium">Empregos</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bloco Direito: Gráficos, Velocidade, Clima, Overlays & Painel -->
+    <div class="glass pointer-events-auto rounded-2xl px-2 py-1.5 flex items-center gap-1.5 flex-wrap">
+      <!-- Botão Destacado: Gráficos e Relatórios -->
+      <button id="btn-open-analytics" class="px-3 py-1.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white text-xs font-extrabold shadow-lg shadow-cyan-500/30 transition flex items-center gap-1.5">
+        <span>📊</span><span>Gráficos e Relatórios</span>
+      </button>
+
+      <!-- Velocidade -->
+      <div class="flex items-center bg-slate-900/80 rounded-xl p-0.5 border border-slate-700/70">
+        <button data-speed="0" title="Pausar" class="speed-btn px-2 py-1 rounded-lg text-[11px] font-bold text-slate-300 hover:text-white">⏸</button>
+        <button data-speed="1" title="1x" class="speed-btn px-2 py-1 rounded-lg text-[11px] font-bold bg-cyan-500 text-slate-950">1x</button>
+        <button data-speed="2" title="2x" class="speed-btn px-2 py-1 rounded-lg text-[11px] font-bold text-slate-300 hover:text-white">2x</button>
+        <button data-speed="4" title="4x" class="speed-btn px-2 py-1 rounded-lg text-[11px] font-bold text-slate-300 hover:text-white">4x</button>
+      </div>
+
+      <!-- Overlays 3D -->
+      <select id="overlay-select" title="Modo de Visualização 3D (Overlays)" class="bg-slate-800/90 text-xs font-semibold text-slate-200 rounded-xl px-2 py-1.5 border border-slate-700 outline-none cursor-pointer">
+        <option value="normal">👁️ Normal</option>
+        <option value="health">🏥 Saúde</option>
+        <option value="edu">🏫 Educação</option>
+        <option value="security">🚓 Segurança</option>
+        <option value="utilities">⚡💧 Energia &amp; Água</option>
+      </select>
+
+      <!-- Iluminação -->
+      <button id="btn-time-mode" title="Alternar Dia / Pôr do Sol / Noite / Auto" class="px-2.5 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-xs font-semibold text-amber-300 border border-slate-700 transition">
+        ☀️ Dia
+      </button>
+
+      <!-- Painel Prefeitura -->
+      <button id="btn-toggle-panel" title="Abrir/Fechar Painel da Prefeitura" class="px-2.5 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-cyan-300 border border-cyan-500/40 text-xs font-bold transition">
+        🏛️ Prefeitura
+      </button>
+    </div>
+  </header>
+
+  <!-- ======================================================================
+       CONTROLES DE CÂMERA 3D (CANTO INFERIOR ESQUERDO)
+       ====================================================================== -->
+  <div class="fixed left-3 bottom-32 z-20 flex flex-col gap-1.5">
+    <div class="glass rounded-2xl p-1.5 flex flex-col gap-1">
+      <button id="cam-rot-left" title="Girar Esquerda" class="w-9 h-9 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 font-bold text-sm flex items-center justify-center transition">↺</button>
+      <button id="cam-rot-right" title="Girar Direita" class="w-9 h-9 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 font-bold text-sm flex items-center justify-center transition">↻</button>
+      <button id="cam-zoom-in" title="Aproximar" class="w-9 h-9 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 font-bold text-sm flex items-center justify-center transition">+</button>
+      <button id="cam-zoom-out" title="Afastar" class="w-9 h-9 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 font-bold text-sm flex items-center justify-center transition">−</button>
+      <button id="cam-reset" title="Resetar Câmera" class="w-9 h-9 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/35 text-cyan-300 font-bold text-xs flex items-center justify-center transition">🎯</button>
+    </div>
+    <div class="glass rounded-xl px-2 py-1 text-[10px] text-slate-400 text-center hidden md:block leading-tight">
+      Dir.: Girar<br/>WASD: Mover
+    </div>
+  </div>
+
+  <!-- ======================================================================
+       CARD DE INSPEÇÃO / UPGRADE DE CONSTRUÇÃO
+       ====================================================================== -->
+  <div id="inspect-card" class="fixed left-16 bottom-32 z-30 glass rounded-2xl p-4 w-72 hidden">
+    <div class="flex items-start justify-between gap-2 mb-2">
+      <div class="flex items-center gap-2.5">
+        <span id="inspect-icon" class="text-2xl">🏠</span>
+        <div>
+          <h3 id="inspect-title" class="font-bold text-sm text-white">Casa Residencial</h3>
+          <span id="inspect-level" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300">Nível 1 / 3</span>
+        </div>
+      </div>
+      <button id="inspect-close" class="text-slate-400 hover:text-white text-sm font-bold px-1">✕</button>
+    </div>
+    <p id="inspect-desc" class="text-xs text-slate-300 mb-3"></p>
+    <div id="inspect-stats" class="grid grid-cols-2 gap-1.5 mb-3 text-xs"></div>
+    <div class="flex gap-2">
+      <button id="inspect-upgrade" class="flex-1 py-2 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs transition hidden">
+        ⬆ Upgrade
+      </button>
+      <button id="inspect-demolish" class="flex-1 py-2 px-3 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 border border-rose-500/40 font-bold text-xs transition">
+        💣 Demolir (50%)
+      </button>
+    </div>
+  </div>
+
+  <!-- ======================================================================
+       PAINEL LATERAL DIREITO RETRÁTIL (PREFEITURA & INDICADORES)
+       ====================================================================== -->
+  <aside id="mayor-panel" class="fixed top-20 right-3 bottom-32 w-80 max-w-[calc(100vw-24px)] z-30 glass rounded-2xl flex flex-col overflow-hidden">
+    <div class="px-4 py-2.5 border-b border-slate-700/70 flex items-center justify-between">
+      <div class="flex items-center gap-2">
+        <span class="text-base">🏛️</span>
+        <h2 class="font-bold text-sm text-white">Prefeitura &amp; Gestão</h2>
+      </div>
+      <button id="btn-close-panel" class="text-slate-400 hover:text-white text-sm font-bold px-1.5 py-0.5 rounded-lg hover:bg-slate-800">✕</button>
+    </div>
+
+    <div class="p-3.5 overflow-y-auto custom-scroll flex-1 space-y-4">
+      <!-- Demanda RCI -->
+      <section class="bg-slate-800/60 rounded-xl p-3 border border-slate-700/60">
+        <h3 class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">Demanda Urbana (RCI)</h3>
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div>
+            <div class="text-[10px] font-bold text-emerald-400 mb-1">Residencial</div>
+            <div class="h-14 bg-slate-900 rounded-lg p-1 flex items-end justify-center">
+              <div id="rci-r" class="w-full bg-emerald-400 rounded transition-all duration-500" style="height: 60%"></div>
+            </div>
+          </div>
+          <div>
+            <div class="text-[10px] font-bold text-sky-400 mb-1">Comercial</div>
+            <div class="h-14 bg-slate-900 rounded-lg p-1 flex items-end justify-center">
+              <div id="rci-c" class="w-full bg-sky-400 rounded transition-all duration-500" style="height: 50%"></div>
+            </div>
+          </div>
+          <div>
+            <div class="text-[10px] font-bold text-amber-400 mb-1">Industrial</div>
+            <div class="h-14 bg-slate-900 rounded-lg p-1 flex items-end justify-center">
+              <div id="rci-i" class="w-full bg-amber-400 rounded transition-all duration-500" style="height: 45%"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Índices Vitais -->
+      <section class="space-y-2">
+        <h3 class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Índices Vitais</h3>
+        <div>
+          <div class="flex justify-between text-xs mb-0.5"><span>🏥 Saúde</span><span id="idx-health-val" class="font-bold text-emerald-400">0%</span></div>
+          <div class="h-2 bg-slate-800 rounded-full overflow-hidden"><div id="idx-health-bar" class="h-full bg-emerald-400 transition-all duration-500" style="width: 0%"></div></div>
+        </div>
+        <div>
+          <div class="flex justify-between text-xs mb-0.5"><span>🏫 Educação</span><span id="idx-edu-val" class="font-bold text-sky-400">0%</span></div>
+          <div class="h-2 bg-slate-800 rounded-full overflow-hidden"><div id="idx-edu-bar" class="h-full bg-sky-400 transition-all duration-500" style="width: 0%"></div></div>
+        </div>
+        <div>
+          <div class="flex justify-between text-xs mb-0.5"><span>🚓 Segurança</span><span id="idx-sec-val" class="font-bold text-indigo-400">0%</span></div>
+          <div class="h-2 bg-slate-800 rounded-full overflow-hidden"><div id="idx-sec-bar" class="h-full bg-indigo-400 transition-all duration-500" style="width: 0%"></div></div>
+        </div>
+        <div>
+          <div class="flex justify-between text-xs mb-0.5"><span>🌳 Meio Ambiente</span><span id="idx-env-val" class="font-bold text-lime-400">0%</span></div>
+          <div class="h-2 bg-slate-800 rounded-full overflow-hidden"><div id="idx-env-bar" class="h-full bg-lime-400 transition-all duration-500" style="width: 0%"></div></div>
+        </div>
+      </section>
+
+      <!-- Alíquota de Impostos -->
+      <section class="bg-slate-800/60 rounded-xl p-3 border border-slate-700/60">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-bold text-slate-200">⚖️ Alíquota de Impostos</span>
+          <span id="tax-val" class="text-xs font-extrabold text-cyan-400">10% (Padrão)</span>
+        </div>
+        <div class="grid grid-cols-4 gap-1.5">
+          <button data-tax="6" class="tax-btn py-1.5 rounded-lg text-[11px] font-bold bg-slate-900 text-slate-300 border border-slate-700 hover:border-cyan-400 transition">6%</button>
+          <button data-tax="10" class="tax-btn py-1.5 rounded-lg text-[11px] font-bold bg-cyan-500 text-slate-950 border border-cyan-400 transition">10%</button>
+          <button data-tax="15" class="tax-btn py-1.5 rounded-lg text-[11px] font-bold bg-slate-900 text-slate-300 border border-slate-700 hover:border-cyan-400 transition">15%</button>
+          <button data-tax="20" class="tax-btn py-1.5 rounded-lg text-[11px] font-bold bg-slate-900 text-slate-300 border border-slate-700 hover:border-cyan-400 transition">20%</button>
+        </div>
+      </section>
+
+      <!-- Decisão Rápida do Prefeito (dinâmica) -->
+      <section id="decision-card" class="hidden bg-gradient-to-br from-amber-500/15 to-orange-600/10 rounded-xl p-3 border border-amber-400/40">
+        <div class="text-xs font-extrabold text-amber-300 mb-1">⚡ Decisão da Prefeitura</div>
+        <p id="decision-text" class="text-[11px] text-slate-200 mb-2.5"></p>
+        <div class="flex gap-1.5">
+          <button id="decision-opt-a" class="flex-1 py-1.5 px-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-[11px] transition"></button>
+          <button id="decision-opt-b" class="flex-1 py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-[11px] border border-slate-600 transition"></button>
+        </div>
+      </section>
+
+      <!-- Missões -->
+      <section>
+        <h3 class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">🎯 Metas da Cidade</h3>
+        <div id="missions-list" class="space-y-1.5"></div>
+      </section>
+
+      <!-- Feed de Notícias -->
+      <section>
+        <h3 class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">📰 Notícias &amp; Eventos</h3>
+        <div id="news-list" class="space-y-1.5 max-h-32 overflow-y-auto custom-scroll pr-1"></div>
+      </section>
+
+      <!-- Ações -->
+      <section class="pt-2 border-t border-slate-700/60 grid grid-cols-3 gap-1.5">
+        <button id="btn-save-city" class="py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/35 text-cyan-300 border border-cyan-400/30 text-[11px] font-bold transition">💾 Salvar</button>
+        <button id="btn-load-city" class="py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-300 border border-emerald-400/30 text-[11px] font-bold transition">📂 Carregar</button>
+        <button id="btn-reset-city" class="py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 border border-rose-400/30 text-[11px] font-bold transition">🔄 Reiniciar</button>
+      </section>
+    </div>
+  </aside>
+
+  <!-- ======================================================================
+       DOCK INFERIOR DE CONSTRUÇÃO (ORGANIZADO POR ABAS)
+       ====================================================================== -->
+  <footer class="fixed bottom-2.5 left-1/2 -translate-x-1/2 z-30 max-w-[97vw] flex flex-col items-center gap-1.5">
+    <!-- Tooltip da ferramenta ativa -->
+    <div id="tool-tooltip" class="glass rounded-xl px-3.5 py-1 text-xs text-slate-200 font-medium hidden max-w-[92vw] text-center"></div>
+
+    <div class="glass rounded-2xl p-1.5 flex flex-col gap-1.5 max-w-full">
+      <!-- Abas de Categorias + Botão Rápido de Gráficos -->
+      <div class="flex items-center justify-between gap-1.5 overflow-x-auto custom-scroll pb-0.5">
+        <div class="flex items-center gap-1">
+          <button class="cat-tab active px-2.5 py-1 rounded-lg text-[11px] font-bold border border-transparent text-slate-300 hover:text-white" data-cat="infra">🛣️ Infraestrutura</button>
+          <button class="cat-tab px-2.5 py-1 rounded-lg text-[11px] font-bold border border-transparent text-slate-300 hover:text-white" data-cat="res">🏠 Residencial</button>
+          <button class="cat-tab px-2.5 py-1 rounded-lg text-[11px] font-bold border border-transparent text-slate-300 hover:text-white" data-cat="com">🏢 Comércio &amp; Tech</button>
+          <button class="cat-tab px-2.5 py-1 rounded-lg text-[11px] font-bold border border-transparent text-slate-300 hover:text-white" data-cat="svc">🏥 Serviços</button>
+          <button class="cat-tab px-2.5 py-1 rounded-lg text-[11px] font-bold border border-transparent text-slate-300 hover:text-white" data-cat="fun">🌳 Lazer &amp; Cultura</button>
+        </div>
+        <button id="btn-open-analytics-dock" class="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/35 text-cyan-300 border border-cyan-400/30 text-[11px] font-bold shrink-0 transition">
+          📊 Relatórios
+        </button>
+      </div>
+
+      <!-- Itens da Categoria Ativa + Ferramentas Fixas -->
+      <div class="flex items-center gap-1.5 overflow-x-auto custom-scroll">
+        <button class="tool-btn active flex flex-col items-center justify-center px-2.5 py-1.5 rounded-xl border border-transparent min-w-[68px]" data-tool="inspect">
+          <span class="text-lg">🔍</span>
+          <span class="text-[10px] font-bold text-slate-200">Inspecionar</span>
+          <span class="text-[9px] text-cyan-300">Upgrade</span>
+        </button>
+
+        <div class="h-9 w-px bg-slate-700/80"></div>
+
+        <div id="dock-items" class="flex items-center gap-1.5"></div>
+
+        <div class="h-9 w-px bg-slate-700/80"></div>
+
+        <button class="tool-btn flex flex-col items-center justify-center px-2.5 py-1.5 rounded-xl border border-transparent min-w-[68px]" data-tool="demolish">
+          <span class="text-lg">💣</span>
+          <span class="text-[10px] font-bold text-rose-300">Demolir</span>
+          <span class="text-[9px] text-slate-400">50% volta</span>
+        </button>
+      </div>
+    </div>
+  </footer>
+
+  <!-- ======================================================================
+       MODAL ANALÍTICO GRANDE (GRÁFICOS CHART.JS v4 + RESUMO EXECUTIVO)
+       ====================================================================== -->
+  <div id="analytics-modal" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md hidden items-center justify-center p-3 sm:p-6">
+    <div class="glass-dark rounded-3xl w-[94vw] max-w-[1300px] h-[90vh] flex flex-col overflow-hidden">
+      <!-- Cabeçalho do Modal -->
+      <div class="px-6 py-4 border-b border-slate-700/70 flex items-center justify-between gap-4 shrink-0">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-400 to-blue-600 flex items-center justify-center text-xl shadow-lg">📊</div>
+          <div>
+            <h2 class="text-lg sm:text-xl font-extrabold text-white">Painel Analítico &amp; Relatórios — <span id="analytics-city-name" class="text-cyan-400">Nova Metrópole</span></h2>
+            <p class="text-xs text-slate-400">Dados atualizados em tempo real a cada mês simulado</p>
+          </div>
+        </div>
+        <button id="btn-close-analytics" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-sm border border-slate-600 transition">
+          ✕ Fechar
+        </button>
+      </div>
+
+      <!-- Conteúdo Rolável -->
+      <div class="p-5 sm:p-6 overflow-y-auto custom-scroll flex-1 space-y-6">
+        <!-- Resumo Executivo (6 KPIs) -->
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          <div class="bg-slate-900/90 border border-slate-700/70 rounded-2xl p-3.5">
+            <div class="text-[11px] text-slate-400 font-semibold">PIB Estimado</div>
+            <div id="exec-gdp" class="text-lg font-extrabold text-emerald-400 mt-0.5">R$ 0</div>
+          </div>
+          <div class="bg-slate-900/90 border border-slate-700/70 rounded-2xl p-3.5">
+            <div class="text-[11px] text-slate-400 font-semibold">Arrecadação / Hab</div>
+            <div id="exec-percapita" class="text-lg font-extrabold text-cyan-400 mt-0.5">R$ 0</div>
+          </div>
+          <div class="bg-slate-900/90 border border-slate-700/70 rounded-2xl p-3.5">
+            <div class="text-[11px] text-slate-400 font-semibold">Crescimento Pop.</div>
+            <div id="exec-growth" class="text-lg font-extrabold text-sky-400 mt-0.5">+0%</div>
+          </div>
+          <div class="bg-slate-900/90 border border-slate-700/70 rounded-2xl p-3.5">
+            <div class="text-[11px] text-slate-400 font-semibold">Desemprego</div>
+            <div id="exec-unemp" class="text-lg font-extrabold text-purple-400 mt-0.5">0%</div>
+          </div>
+          <div class="bg-slate-900/90 border border-slate-700/70 rounded-2xl p-3.5">
+            <div class="text-[11px] text-slate-400 font-semibold">Balanço Energético</div>
+            <div id="exec-energy" class="text-lg font-extrabold text-amber-400 mt-0.5">+0 MW</div>
+          </div>
+          <div class="bg-slate-900/90 border border-slate-700/70 rounded-2xl p-3.5">
+            <div class="text-[11px] text-slate-400 font-semibold">Balanço Hídrico</div>
+            <div id="exec-water" class="text-lg font-extrabold text-sky-300 mt-0.5">+0 kL</div>
+          </div>
+        </div>
+
+        <!-- Linha 1 de Gráficos Grandes -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <!-- Gráfico A: População vs Satisfação -->
+          <div class="bg-slate-900/90 border border-slate-700/70 rounded-2xl p-5">
+            <h3 class="text-sm font-bold text-white mb-3 flex items-center gap-2">
+              <span>📈</span> Evolução da População vs. Satisfação (%)
+            </h3>
+            <div class="relative h-[320px] w-full">
+              <canvas id="chart-pop-happy"></canvas>
+            </div>
+          </div>
+
+          <!-- Gráfico B: Finanças da Prefeitura -->
+          <div class="bg-slate-900/90 border border-slate-700/70 rounded-2xl p-5">
+            <h3 class="text-sm font-bold text-white mb-3 flex items-center gap-2">
+              <span>💰</span> Finanças da Prefeitura (Receitas, Despesas e Caixa)
+            </h3>
+            <div class="relative h-[320px] w-full">
+              <canvas id="chart-finance"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- Linha 2 de Gráficos Grandes -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <!-- Gráfico C: Radar dos Índices -->
+          <div class="bg-slate-900/90 border border-slate-700/70 rounded-2xl p-5">
+            <h3 class="text-sm font-bold text-white mb-3 flex items-center gap-2">
+              <span>🧭</span> Radar de Índices da Cidade (0 a 100%)
+            </h3>
+            <div class="relative h-[340px] w-full">
+              <canvas id="chart-radar"></canvas>
+            </div>
+          </div>
+
+          <!-- Gráfico D: Composição das Construções -->
+          <div class="bg-slate-900/90 border border-slate-700/70 rounded-2xl p-5">
+            <h3 class="text-sm font-bold text-white mb-3 flex items-center gap-2">
+              <span>🏗️</span> Composição Urbana &amp; Distribuição por Setor
+            </h3>
+            <div class="relative h-[340px] w-full">
+              <canvas id="chart-composition"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tabela de Histórico Mensal -->
+        <div class="bg-slate-900/90 border border-slate-700/70 rounded-2xl p-5">
+          <h3 class="text-sm font-bold text-white mb-3">📋 Histórico Mensal Detalhado</h3>
+          <div class="overflow-x-auto custom-scroll">
+            <table class="w-full text-left text-xs">
+              <thead>
+                <tr class="border-b border-slate-700 text-slate-400">
+                  <th class="py-2 px-3">Mês/Ano</th>
+                  <th class="py-2 px-3">População</th>
+                  <th class="py-2 px-3">Satisfação</th>
+                  <th class="py-2 px-3">Receitas</th>
+                  <th class="py-2 px-3">Despesas</th>
+                  <th class="py-2 px-3">Balanço</th>
+                  <th class="py-2 px-3">Saldo em Caixa</th>
+                </tr>
+              </thead>
+              <tbody id="history-table-body" class="divide-y divide-slate-800 text-slate-200"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Container de Toasts -->
+  <div id="toast-container" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 pointer-events-none"></div>
+
+  <!-- ======================================================================
+       MOTOR 3D + SIMULAÇÃO + CHART.JS v4
+       ====================================================================== -->
+  <script>
+    (function () {
+      'use strict';
+
+      // ======================================================================
+      // 1. CATÁLOGO EXPANDIDO DE CONSTRUÇÕES (16 TIPOS EM 5 CATEGORIAS)
+      // ======================================================================
+      const GRID_SIZE = 18;
+      const TILE_SIZE = 2.0;
+      const HALF_GRID = (GRID_SIZE * TILE_SIZE) / 2;
+      const MONTHS_PT = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+
+      const BUILDINGS = {
+        // Infraestrutura
+        road: { cat: 'infra', name: 'Rua Asfaltada', icon: '🛣️', cost: 100, upkeep: 2, desc: 'Conecta bairros e permite tráfego de carros 3D.', isRoad: true },
+        avenue: { cat: 'infra', name: 'Avenida Arborizada', icon: '🛣️', cost: 260, upkeep: 6, envBonus: 6, desc: 'Via larga com árvores no canteiro central. Melhora o meio ambiente.', isRoad: true },
+        power_wind: { cat: 'infra', name: 'Usina Eólica', icon: '🌬️', cost: 1400, upkeep: 35, energyProd: 60, envBonus: 10, desc: 'Gera +60 MW de energia limpa com pás girando em 3D.' },
+        water_tower: { cat: 'infra', name: 'Torre d’Água', icon: '🚰', cost: 1100, upkeep: 25, waterProd: 60, desc: 'Fornece +60 mil litros de água potável para a cidade.' },
+
+        // Residencial
+        house: { cat: 'res', name: 'Casa Residencial', icon: '🏠', cost: 400, upkeep: 5, popCap: 12, energyUse: 2, waterUse: 2, upgradeable: true, desc: 'Moradia familiar (+12 hab). Pode receber upgrade até Nível 3.' },
+        building: { cat: 'res', name: 'Prédio Residencial', icon: '🏢', cost: 1300, upkeep: 25, popCap: 45, energyUse: 8, waterUse: 8, upgradeable: true, desc: 'Edifício urbano (+45 hab). Ótimo equilíbrio de densidade.' },
+        skyscraper: { cat: 'res', name: 'Arranha-céu', icon: '🏙️', cost: 3400, upkeep: 70, popCap: 120, energyUse: 20, waterUse: 18, upgradeable: true, desc: 'Torre moderna de vidro (+120 hab). Alto consumo de recursos.' },
+
+        // Comércio & Indústria
+        commerce: { cat: 'com', name: 'Comércio Local', icon: '🏪', cost: 850, upkeep: 18, jobs: 15, income: 160, energyUse: 5, waterUse: 4, upgradeable: true, desc: 'Lojas de bairro (+15 empregos, boa receita fiscal).' },
+        mall: { cat: 'com', name: 'Torre Corporativa', icon: '🏬', cost: 2400, upkeep: 55, jobs: 55, income: 480, energyUse: 14, waterUse: 10, upgradeable: true, desc: 'Centro comercial/corporativo (+55 empregos, alta receita).' },
+        tech_hub: { cat: 'com', name: 'Polo Tecnológico', icon: '🏭', cost: 3800, upkeep: 95, jobs: 90, income: 780, energyUse: 26, waterUse: 16, upgradeable: true, desc: 'Indústria limpa de alta tecnologia (+90 empregos, altíssima receita).' },
+
+        // Serviços Públicos
+        hospital: { cat: 'svc', name: 'Hospital Municipal', icon: '🏥', cost: 2800, upkeep: 120, healthCover: 220, jobs: 25, energyUse: 12, waterUse: 12, radius: 5.5, desc: 'Aumenta Saúde em amplo raio. Inclui heliponto com sinalizador.' },
+        school: { cat: 'svc', name: 'Escola & Univ.', icon: '🏫', cost: 2100, upkeep: 85, eduCover: 200, jobs: 20, energyUse: 8, waterUse: 8, radius: 5.5, desc: 'Aumenta Educação e acelera crescimento econômico.' },
+        police: { cat: 'svc', name: 'Delegacia & Bomb.', icon: '🚓', cost: 1900, upkeep: 80, secCover: 210, jobs: 18, energyUse: 7, waterUse: 6, radius: 5.5, desc: 'Garante Segurança pública e mantém a satisfação elevada.' },
+
+        // Lazer & Cultura
+        park: { cat: 'fun', name: 'Parque Urbano', icon: '🌳', cost: 650, upkeep: 16, envBonus: 24, happyBonus: 6, radius: 4.0, desc: 'Área verde com lago. Melhora Meio Ambiente e Satisfação.' },
+        plaza: { cat: 'fun', name: 'Praça c/ Chafariz', icon: '⛲', cost: 950, upkeep: 22, envBonus: 14, happyBonus: 9, waterUse: 4, radius: 4.2, desc: 'Praça monumental com chafariz animado em 3D.' },
+        stadium: { cat: 'fun', name: 'Arena / Estádio', icon: '🏟️', cost: 5200, upkeep: 160, happyBonus: 22, income: 420, jobs: 40, energyUse: 22, waterUse: 16, radius: 7.0, desc: 'Enorme bônus de Satisfação e receita de eventos e turismo.' }
+      };
+
+      const CITY_LEVELS = [
+        { name: 'Vila', minPop: 0 },
+        { name: 'Cidade Pequena', minPop: 120 },
+        { name: 'Cidade Média', minPop: 320 },
+        { name: 'Metrópole', minPop: 650 },
+        { name: 'Megalópole', minPop: 1100 }
+      ];
+
+      // ======================================================================
+      // 2. ESTADO GLOBAL DA SIMULAÇÃO
+      // ======================================================================
+      const state = {
+        cityName: 'Nova Metrópole',
+        money: 35000,
+        population: 68,
+        popCap: 81,
+        happiness: 82,
+        taxRate: 10,
+        month: 6, // Julho
+        year: 2026,
+        speed: 1,
+        timeMode: 0, // 0 Dia, 1 Pôr do Sol, 2 Noite, 3 Auto
+        autoTimePhase: 0,
+        overlayMode: 'normal',
+        activeCategory: 'infra',
+        selectedTool: 'inspect',
+        inspectedCell: null,
+        lastRevenue: 0,
+        lastExpenses: 0,
+        lastCashflow: 0,
+        lastPopGrowth: 0,
+        energyUse: 0,
+        energyProd: 0,
+        waterUse: 0,
+        waterProd: 0,
+        jobsTotal: 0,
+        jobRate: 100,
+        indices: { health: 65, edu: 60, sec: 60, env: 80 },
+        rci: { r: 60, c: 55, i: 45 },
+        grid: Array.from({ length: GRID_SIZE }, () => Array(GRID_SIZE).fill(null)),
+        history: [],
+        news: [],
+        activeDecision: null,
+        missions: [
+          { id: 'm1', title: 'Chegar a 150 habitantes', reward: 3000, done: false, check: (s) => s.population >= 150 },
+          { id: 'm2', title: 'Construir Hospital, Escola e Delegacia', reward: 4500, done: false, check: () => countType('hospital') >= 1 && countType('school') >= 1 && countType('police') >= 1 },
+          { id: 'm3', title: 'Produzir ≥ 120 MW de Energia Limpa', reward: 3500, done: false, check: (s) => s.energyProd >= 120 },
+          { id: 'm4', title: 'Atingir 500 hab com Satisfação ≥ 80%', reward: 8000, done: false, check: (s) => s.population >= 500 && s.happiness >= 80 }
+        ]
+      };
+
+      // ======================================================================
+      // 3. CENA THREE.JS, CÂMERA E ILUMINAÇÃO
+      // ======================================================================
+      const container = document.getElementById('canvas-container');
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x87ceeb);
+      scene.fog = new THREE.FogExp2(0x87ceeb, 0.0068);
+
+      const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.5, 260);
+      const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      container.appendChild(renderer.domElement);
+
+      const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x3f6212, 0.8);
+      scene.add(hemiLight);
+
+      const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.15);
+      sunLight.position.set(28, 42, 22);
+      sunLight.castShadow = true;
+      sunLight.shadow.mapSize.width = 2048;
+      sunLight.shadow.mapSize.height = 2048;
+      sunLight.shadow.camera.near = 5;
+      sunLight.shadow.camera.far = 120;
+      const d = 30;
+      sunLight.shadow.camera.left = -d;
+      sunLight.shadow.camera.right = d;
+      sunLight.shadow.camera.top = d;
+      sunLight.shadow.camera.bottom = -d;
+      sunLight.shadow.bias = -0.0005;
+      scene.add(sunLight);
+
+      const camCtrl = {
+        theta: Math.PI / 4,
+        phi: Math.PI / 3.0,
+        radius: 42,
+        target: new THREE.Vector3(0, 0, 0),
+        desiredTheta: Math.PI / 4,
+        desiredPhi: Math.PI / 3.0,
+        desiredRadius: 42,
+        desiredTarget: new THREE.Vector3(0, 0, 0),
+        isDragging: false,
+        dragMode: 'rotate',
+        lastX: 0,
+        lastY: 0,
+        keys: {}
+      };
+
+      function updateCamera(dt) {
+        // Pan via WASD / Setas
+        const panSpeed = 20 * dt;
+        const forward = new THREE.Vector3(-Math.sin(camCtrl.theta), 0, -Math.cos(camCtrl.theta));
+        const right = new THREE.Vector3(Math.cos(camCtrl.theta), 0, -Math.sin(camCtrl.theta));
+        if (camCtrl.keys['KeyW'] || camCtrl.keys['ArrowUp']) camCtrl.desiredTarget.addScaledVector(forward, panSpeed);
+        if (camCtrl.keys['KeyS'] || camCtrl.keys['ArrowDown']) camCtrl.desiredTarget.addScaledVector(forward, -panSpeed);
+        if (camCtrl.keys['KeyA'] || camCtrl.keys['ArrowLeft']) camCtrl.desiredTarget.addScaledVector(right, -panSpeed);
+        if (camCtrl.keys['KeyD'] || camCtrl.keys['ArrowRight']) camCtrl.desiredTarget.addScaledVector(right, panSpeed);
+
+        camCtrl.desiredTarget.x = Math.max(-20, Math.min(20, camCtrl.desiredTarget.x));
+        camCtrl.desiredTarget.z = Math.max(-20, Math.min(20, camCtrl.desiredTarget.z));
+
+        const f = Math.min(1, dt * 10);
+        camCtrl.theta += (camCtrl.desiredTheta - camCtrl.theta) * f;
+        camCtrl.phi += (camCtrl.desiredPhi - camCtrl.phi) * f;
+        camCtrl.radius += (camCtrl.desiredRadius - camCtrl.radius) * f;
+        camCtrl.target.lerp(camCtrl.desiredTarget, f);
+
+        const sinPhi = Math.sin(camCtrl.phi);
+        camera.position.set(
+          camCtrl.target.x + camCtrl.radius * sinPhi * Math.sin(camCtrl.theta),
+          camCtrl.target.y + camCtrl.radius * Math.cos(camCtrl.phi),
+          camCtrl.target.z + camCtrl.radius * sinPhi * Math.cos(camCtrl.theta)
+        );
+        camera.lookAt(camCtrl.target);
+      }
+
+      // ======================================================================
+      // 4. TERRENO 18x18, RIO/LAGO, ÁRVORES E NUVENS
+      // ======================================================================
+      const waterMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(240, 240, 24, 24),
+        new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.2, metalness: 0.2, flatShading: true })
+      );
+      waterMesh.rotation.x = -Math.PI / 2;
+      waterMesh.position.y = -1.4;
+      scene.add(waterMesh);
+
+      const islandTop = new THREE.Mesh(
+        new THREE.BoxGeometry(GRID_SIZE * TILE_SIZE + 6, 1.0, GRID_SIZE * TILE_SIZE + 6),
+        new THREE.MeshStandardMaterial({ color: 0x4d7c0f, roughness: 0.9 })
+      );
+      islandTop.position.y = -0.5;
+      islandTop.receiveShadow = true;
+      scene.add(islandTop);
+
+      const islandBase = new THREE.Mesh(
+        new THREE.BoxGeometry(GRID_SIZE * TILE_SIZE + 7.2, 2.4, GRID_SIZE * TILE_SIZE + 7.2),
+        new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.95 })
+      );
+      islandBase.position.y = -2.1;
+      scene.add(islandBase);
+
+      const rayPlane = new THREE.Mesh(
+        new THREE.PlaneGeometry(GRID_SIZE * TILE_SIZE, GRID_SIZE * TILE_SIZE),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      rayPlane.rotation.x = -Math.PI / 2;
+      rayPlane.position.y = 0.01;
+      scene.add(rayPlane);
+
+      const gridHelper = new THREE.GridHelper(GRID_SIZE * TILE_SIZE, GRID_SIZE, 0x1e293b, 0x365314);
+      gridHelper.position.y = 0.015;
+      gridHelper.material.opacity = 0.25;
+      gridHelper.material.transparent = true;
+      scene.add(gridHelper);
+
+      function createLowPolyTree(scale = 1) {
+        const g = new THREE.Group();
+        const trunk = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.11 * scale, 0.15 * scale, 0.65 * scale, 6),
+          new THREE.MeshStandardMaterial({ color: 0x713f12, roughness: 0.9 })
+        );
+        trunk.position.y = 0.32 * scale;
+        trunk.castShadow = true;
+        g.add(trunk);
+        const fMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.8, flatShading: true });
+        const c1 = new THREE.Mesh(new THREE.ConeGeometry(0.52 * scale, 0.95 * scale, 7), fMat);
+        c1.position.y = 1.0 * scale;
+        c1.castShadow = true;
+        g.add(c1);
+        const c2 = new THREE.Mesh(new THREE.ConeGeometry(0.38 * scale, 0.75 * scale, 7), fMat);
+        c2.position.y = 1.48 * scale;
+        c2.castShadow = true;
+        g.add(c2);
+        return g;
+      }
+
+      const bOff = HALF_GRID + 1.8;
+      for (let i = -bOff; i <= bOff; i += 3.4) {
+        [[i, -bOff], [i, bOff], [-bOff, i], [bOff, i]].forEach(([x, z]) => {
+          if (Math.random() > 0.35) {
+            const t = createLowPolyTree(0.8 + Math.random() * 0.45);
+            t.position.set(x + (Math.random() - 0.5) * 0.8, 0, z + (Math.random() - 0.5) * 0.8);
+            scene.add(t);
+          }
+        });
+      }
+
+      const clouds = [];
+      const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, flatShading: true });
+      for (let i = 0; i < 10; i++) {
+        const cg = new THREE.Group();
+        for (let j = 0; j < 3; j++) {
+          const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(1.2 + Math.random() * 0.9, 0), cloudMat);
+          puff.position.set((j - 1) * 1.2, Math.random() * 0.35, (Math.random() - 0.5) * 0.7);
+          cg.add(puff);
+        }
+        cg.position.set((Math.random() - 0.5) * 90, 17 + Math.random() * 6, (Math.random() - 0.5) * 80);
+        cg.userData.speed = 0.4 + Math.random() * 0.5;
+        scene.add(cg);
+        clouds.push(cg);
+      }
+
+      // ======================================================================
+      // 5. MODELOS 3D DETALHADOS + ANIMAÇÕES VIVAS
+      // ======================================================================
+      const buildingsGroup = new THREE.Group();
+      scene.add(buildingsGroup);
+      const overlayGroup = new THREE.Group();
+      scene.add(overlayGroup);
+
+      const animatedBlades = [];
+      const animatedFountains = [];
+      const animatedBeacons = [];
+
+      const sharedWinWarm = new THREE.MeshStandardMaterial({ color: 0x334155, emissive: 0xfef08a, emissiveIntensity: 0, roughness: 0.2 });
+      const sharedWinCool = new THREE.MeshStandardMaterial({ color: 0x334155, emissive: 0x7dd3fc, emissiveIntensity: 0, roughness: 0.2 });
+      const sharedHeadlightMat = new THREE.MeshStandardMaterial({ color: 0xfef9c3, emissive: 0xfef08a, emissiveIntensity: 0 });
+
+      function gridToWorld(gx, gz) {
+        return {
+          x: -HALF_GRID + gx * TILE_SIZE + TILE_SIZE / 2,
+          z: -HALF_GRID + gz * TILE_SIZE + TILE_SIZE / 2
+        };
+      }
+
+      function createBuildingMesh(type, level = 1) {
+        const g = new THREE.Group();
+
+        if (type === 'road' || type === 'avenue') {
+          const sw = new THREE.Mesh(new THREE.BoxGeometry(TILE_SIZE, 0.08, TILE_SIZE), new THREE.MeshStandardMaterial({ color: 0x94a3b8 }));
+          sw.position.y = 0.04;
+          sw.receiveShadow = true;
+          g.add(sw);
+
+          const asp = new THREE.Mesh(
+            new THREE.BoxGeometry(TILE_SIZE * (type === 'avenue' ? 0.86 : 0.78), 0.1, TILE_SIZE * (type === 'avenue' ? 0.86 : 0.78)),
+            new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 })
+          );
+          asp.position.y = 0.05;
+          asp.receiveShadow = true;
+          g.add(asp);
+
+          const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.11, 0.6), new THREE.MeshStandardMaterial({ color: 0xfacc15 }));
+          stripe.position.y = 0.056;
+          g.add(stripe);
+
+          if (type === 'avenue') {
+            const tr = createLowPolyTree(0.35);
+            tr.position.set(0, 0.1, 0);
+            g.add(tr);
+          }
+
+          // Poste de iluminação
+          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.9, 6), new THREE.MeshStandardMaterial({ color: 0x475569 }));
+          pole.position.set(0.8, 0.45, 0.8);
+          g.add(pole);
+          const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), sharedWinWarm);
+          lamp.position.set(0.8, 0.92, 0.8);
+          g.add(lamp);
+        }
+
+        else if (type === 'power_wind') {
+          const base = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.12, 1.7), new THREE.MeshStandardMaterial({ color: 0x65a30d }));
+          base.position.y = 0.06;
+          g.add(base);
+
+          const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.18, 2.8, 10), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
+          mast.position.y = 1.45;
+          mast.castShadow = true;
+          g.add(mast);
+
+          const hub = new THREE.Group();
+          hub.position.set(0, 2.8, 0.14);
+          const nose = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 8), new THREE.MeshStandardMaterial({ color: 0x38bdf8 }));
+          hub.add(nose);
+
+          const bladeMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9 });
+          for (let i = 0; i < 3; i++) {
+            const b = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.15, 0.04), bladeMat);
+            b.position.y = 0.58;
+            const pivot = new THREE.Group();
+            pivot.rotation.z = (i * Math.PI * 2) / 3;
+            pivot.add(b);
+            hub.add(pivot);
+          }
+          g.add(hub);
+          animatedBlades.push(hub);
+        }
+
+        else if (type === 'water_tower') {
+          const base = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.12, 1.6), new THREE.MeshStandardMaterial({ color: 0x64748b }));
+          base.position.y = 0.06;
+          g.add(base);
+
+          [[-0.35, -0.35], [0.35, -0.35], [-0.35, 0.35], [0.35, 0.35]].forEach(([lx, lz]) => {
+            const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 1.6, 6), new THREE.MeshStandardMaterial({ color: 0x475569 }));
+            leg.position.set(lx, 0.85, lz);
+            g.add(leg);
+          });
+
+          const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.68, 0.95, 14), new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.3 }));
+          tank.position.y = 2.05;
+          tank.castShadow = true;
+          g.add(tank);
+
+          const cap = new THREE.Mesh(new THREE.ConeGeometry(0.72, 0.45, 14), new THREE.MeshStandardMaterial({ color: 0x0284c7 }));
+          cap.position.y = 2.75;
+          g.add(cap);
+        }
+
+        else if (type === 'house') {
+          const lawn = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.08, 1.9), new THREE.MeshStandardMaterial({ color: 0x65a30d }));
+          lawn.position.y = 0.04;
+          lawn.receiveShadow = true;
+          g.add(lawn);
+
+          const h = 0.85 + (level - 1) * 0.42;
+          const body = new THREE.Mesh(new THREE.BoxGeometry(1.15, h, 1.05), new THREE.MeshStandardMaterial({ color: level === 1 ? 0xfef3c7 : level === 2 ? 0xe0f2fe : 0xffedd5 }));
+          body.position.set(-0.1, 0.08 + h / 2, 0);
+          body.castShadow = true;
+          g.add(body);
+
+          const roof = new THREE.Mesh(new THREE.ConeGeometry(0.95, 0.65, 4), new THREE.MeshStandardMaterial({ color: level === 1 ? 0xdc2626 : level === 2 ? 0x2563eb : 0xd97706, flatShading: true }));
+          roof.position.set(-0.1, 0.08 + h + 0.32, 0);
+          roof.rotation.y = Math.PI / 4;
+          roof.castShadow = true;
+          g.add(roof);
+
+          [-0.4, 0.2].forEach((wx) => {
+            const w = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.06), sharedWinWarm);
+            w.position.set(wx, 0.55, 0.53);
+            g.add(w);
+          });
+          const tr = createLowPolyTree(0.42);
+          tr.position.set(0.65, 0.08, 0.55);
+          g.add(tr);
+        }
+
+        else if (type === 'building' || type === 'skyscraper') {
+          const isSky = type === 'skyscraper';
+          const base = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.1, 1.9), new THREE.MeshStandardMaterial({ color: 0x64748b }));
+          base.position.y = 0.05;
+          g.add(base);
+
+          const floors = isSky ? 6 + (level - 1) * 2 : 3 + (level - 1) * 2;
+          const height = floors * 0.65;
+          const tower = new THREE.Mesh(
+            new THREE.BoxGeometry(isSky ? 1.45 : 1.32, height, isSky ? 1.45 : 1.32),
+            new THREE.MeshStandardMaterial({ color: isSky ? 0x0ea5e9 : 0x3b82f6, roughness: isSky ? 0.2 : 0.5, metalness: isSky ? 0.35 : 0.1 })
+          );
+          tower.position.y = 0.1 + height / 2;
+          tower.castShadow = true;
+          g.add(tower);
+
+          const wMat = isSky ? sharedWinCool : sharedWinWarm;
+          for (let f = 0; f < floors; f++) {
+            const wy = 0.42 + f * 0.65;
+            for (let s = -0.38; s <= 0.38; s += 0.38) {
+              const wf = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.3, 0.05), wMat);
+              wf.position.set(s, wy, (isSky ? 0.73 : 0.67));
+              g.add(wf);
+              const wb = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.3, 0.05), wMat);
+              wb.position.set(s, wy, -(isSky ? 0.73 : 0.67));
+              g.add(wb);
+            }
+          }
+          if (isSky) {
+            const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.06, 1.1, 6), new THREE.MeshStandardMaterial({ color: 0xe2e8f0 }));
+            spire.position.y = 0.1 + height + 0.55;
+            g.add(spire);
+          }
+        }
+
+        else if (type === 'commerce' || type === 'mall' || type === 'tech_hub') {
+          const base = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.1, 1.9), new THREE.MeshStandardMaterial({ color: 0x475569 }));
+          base.position.y = 0.05;
+          g.add(base);
+
+          const h = (type === 'commerce' ? 1.2 : type === 'mall' ? 2.6 : 1.8) + (level - 1) * 0.6;
+          const color = type === 'commerce' ? 0xf59e0b : type === 'mall' ? 0x8b5cf6 : 0x0d9488;
+          const body = new THREE.Mesh(new THREE.BoxGeometry(1.5, h, 1.4), new THREE.MeshStandardMaterial({ color, roughness: 0.4 }));
+          body.position.y = 0.1 + h / 2;
+          body.castShadow = true;
+          g.add(body);
+
+          const vit = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.55, 0.06), sharedWinCool);
+          vit.position.set(0, 0.45, 0.71);
+          g.add(vit);
+
+          const sign = new THREE.Mesh(
+            new THREE.BoxGeometry(1.15, 0.28, 0.12),
+            new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.8 })
+          );
+          sign.position.set(0, 0.1 + h + 0.16, 0.55);
+          g.add(sign);
+        }
+
+        else if (type === 'hospital') {
+          const base = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.1, 1.92), new THREE.MeshStandardMaterial({ color: 0xcbd5e1 }));
+          base.position.y = 0.05;
+          g.add(base);
+
+          const body = new THREE.Mesh(new THREE.BoxGeometry(1.55, 1.95, 1.45), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
+          body.position.y = 1.07;
+          body.castShadow = true;
+          g.add(body);
+
+          const crossMat = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x991b1b, emissiveIntensity: 0.5 });
+          const c1 = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.18, 0.08), crossMat);
+          c1.position.set(0, 1.18, 0.74);
+          g.add(c1);
+          const c2 = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.55, 0.08), crossMat);
+          c2.position.set(0, 1.18, 0.74);
+          g.add(c2);
+
+          const heli = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.06, 14), new THREE.MeshStandardMaterial({ color: 0x334155 }));
+          heli.position.y = 2.08;
+          g.add(heli);
+
+          const beacon = new THREE.Mesh(
+            new THREE.SphereGeometry(0.1, 8, 8),
+            new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 1.2 })
+          );
+          beacon.position.set(0.58, 2.15, 0.55);
+          g.add(beacon);
+          animatedBeacons.push(beacon);
+        }
+
+        else if (type === 'school' || type === 'police') {
+          const isPol = type === 'police';
+          const base = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.1, 1.9), new THREE.MeshStandardMaterial({ color: 0x94a3b8 }));
+          base.position.y = 0.05;
+          g.add(base);
+
+          const body = new THREE.Mesh(new THREE.BoxGeometry(1.55, 1.35, 1.2), new THREE.MeshStandardMaterial({ color: isPol ? 0x1e3a8a : 0xfde68a }));
+          body.position.set(0, 0.77, -0.1);
+          body.castShadow = true;
+          g.add(body);
+
+          const roof = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.2, 1.3), new THREE.MeshStandardMaterial({ color: isPol ? 0x172554 : 0xb45309 }));
+          roof.position.set(0, 1.52, -0.1);
+          g.add(roof);
+
+          if (isPol) {
+            const siren = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.14, 0.16), new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 1.0 }));
+            siren.position.set(0, 1.68, 0.4);
+            g.add(siren);
+          }
+        }
+
+        else if (type === 'park' || type === 'plaza') {
+          const grass = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.1, 1.92), new THREE.MeshStandardMaterial({ color: type === 'park' ? 0x22c55e : 0xcbd5e1 }));
+          grass.position.y = 0.05;
+          g.add(grass);
+
+          const pond = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.55, 0.14, 14), new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.2 }));
+          pond.position.y = 0.12;
+          g.add(pond);
+
+          if (type === 'plaza') {
+            const jet = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.75, 8), new THREE.MeshStandardMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.85 }));
+            jet.position.y = 0.52;
+            g.add(jet);
+            animatedFountains.push(jet);
+          }
+
+          [[-0.62, -0.62], [0.62, -0.62], [-0.62, 0.62], [0.62, 0.62]].forEach(([tx, tz]) => {
+            const tr = createLowPolyTree(type === 'park' ? 0.58 : 0.42);
+            tr.position.set(tx, 0.1, tz);
+            g.add(tr);
+          });
+        }
+
+        else if (type === 'stadium') {
+          const base = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.12, 1.96), new THREE.MeshStandardMaterial({ color: 0x334155 }));
+          base.position.y = 0.06;
+          g.add(base);
+
+          const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 0.82, 0.95, 16, 1, true), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, side: THREE.DoubleSide }));
+          ring.position.y = 0.6;
+          ring.castShadow = true;
+          g.add(ring);
+
+          const field = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.14, 16), new THREE.MeshStandardMaterial({ color: 0x16a34a }));
+          field.position.y = 0.16;
+          g.add(field);
+        }
+
+        return g;
+      }
+
+      // ======================================================================
+      // 6. CARROS COM FARÓIS, FANTASMA E ANEL DE COBERTURA
+      // ======================================================================
+      const cars = [];
+      const popAnimations = [];
+
+      function createCarMesh() {
+        const colors = [0xef4444, 0x38bdf8, 0xfacc15, 0x10b981, 0xf97316, 0xffffff];
+        const g = new THREE.Group();
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.58), new THREE.MeshStandardMaterial({ color: colors[Math.floor(Math.random() * colors.length)], roughness: 0.35 }));
+        body.position.y = 0.18;
+        body.castShadow = true;
+        g.add(body);
+        const cab = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.12, 0.3), new THREE.MeshStandardMaterial({ color: 0x1e293b }));
+        cab.position.set(0, 0.3, -0.02);
+        g.add(cab);
+        [-0.1, 0.1].forEach((hx) => {
+          const hl = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 0.04), sharedHeadlightMat);
+          hl.position.set(hx, 0.18, 0.3);
+          g.add(hl);
+        });
+        return g;
+      }
+
+      function syncCarsWithRoads() {
+        const roadTiles = [];
+        for (let x = 0; x < GRID_SIZE; x++)
+          for (let z = 0; z < GRID_SIZE; z++)
+            if (state.grid[x][z] && BUILDINGS[state.grid[x][z].type].isRoad) roadTiles.push({ x, z });
+
+        const desired = Math.min(14, Math.floor(roadTiles.length / 2));
+        while (cars.length < desired && roadTiles.length > 0) {
+          const st = roadTiles[Math.floor(Math.random() * roadTiles.length)];
+          const mesh = createCarMesh();
+          const pos = gridToWorld(st.x, st.z);
+          mesh.position.set(pos.x, 0, pos.z);
+          scene.add(mesh);
+          cars.push({ mesh, gx: st.x, gz: st.z, targetGx: st.x, targetGz: st.z, progress: 1, speed: 1.4 + Math.random() * 0.7 });
+        }
+        while (cars.length > desired) scene.remove(cars.pop().mesh);
+      }
+
+      function updateCars(dt) {
+        if (state.speed === 0) return;
+        const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+        cars.forEach((c) => {
+          c.progress += dt * c.speed * Math.min(2.2, state.speed);
+          if (c.progress >= 1) {
+            c.gx = c.targetGx;
+            c.gz = c.targetGz;
+            c.progress = 0;
+            const nbs = dirs
+              .map(([dx, dz]) => ({ x: c.gx + dx, z: c.gz + dz }))
+              .filter(({ x, z }) => x >= 0 && x < GRID_SIZE && z >= 0 && z < GRID_SIZE && state.grid[x][z] && BUILDINGS[state.grid[x][z].type].isRoad);
+            if (nbs.length > 0) {
+              const next = nbs[Math.floor(Math.random() * nbs.length)];
+              c.targetGx = next.x;
+              c.targetGz = next.z;
+            }
+          }
+          const f = gridToWorld(c.gx, c.gz);
+          const t = gridToWorld(c.targetGx, c.targetGz);
+          c.mesh.position.x = f.x + (t.x - f.x) * c.progress;
+          c.mesh.position.z = f.z + (t.z - f.z) * c.progress;
+          if (t.x !== f.x || t.z !== f.z) c.mesh.rotation.y = Math.atan2(t.x - f.x, t.z - f.z);
+        });
+      }
+
+      // Fantasma + Anel de Cobertura
+      const ghostMat = new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.45 });
+      const ghostBox = new THREE.Mesh(new THREE.BoxGeometry(TILE_SIZE * 0.94, 0.35, TILE_SIZE * 0.94), ghostMat);
+      ghostBox.visible = false;
+      scene.add(ghostBox);
+
+      const radiusRingMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.28, side: THREE.DoubleSide });
+      const radiusRing = new THREE.Mesh(new THREE.RingGeometry(0.92, 1.0, 32), radiusRingMat);
+      radiusRing.rotation.x = -Math.PI / 2;
+      radiusRing.position.y = 0.08;
+      radiusRing.visible = false;
+      scene.add(radiusRing);
+
+      // Overlays 3D
+      function refresh3DOverlays() {
+        while (overlayGroup.children.length > 0) overlayGroup.remove(overlayGroup.children[0]);
+        if (state.overlayMode === 'normal') return;
+
+        for (let x = 0; x < GRID_SIZE; x++) {
+          for (let z = 0; z < GRID_SIZE; z++) {
+            const c = state.grid[x][z];
+            if (!c) continue;
+            const def = BUILDINGS[c.type];
+            let color = null;
+            let rad = 0;
+            if (state.overlayMode === 'health' && def.healthCover) { color = 0x10b981; rad = def.radius * TILE_SIZE; }
+            else if (state.overlayMode === 'edu' && def.eduCover) { color = 0x38bdf8; rad = def.radius * TILE_SIZE; }
+            else if (state.overlayMode === 'security' && def.secCover) { color = 0x6366f1; rad = def.radius * TILE_SIZE; }
+            else if (state.overlayMode === 'utilities' && (def.energyProd || def.waterProd)) { color = def.energyProd ? 0xf59e0b : 0x0ea5e9; rad = 6 * TILE_SIZE; }
+
+            if (color) {
+              const pos = gridToWorld(x, z);
+              const disc = new THREE.Mesh(
+                new THREE.CircleGeometry(rad, 28),
+                new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.22, side: THREE.DoubleSide })
+              );
+              disc.rotation.x = -Math.PI / 2;
+              disc.position.set(pos.x, 0.12, pos.z);
+              overlayGroup.add(disc);
+            }
+          }
+        }
+      }
+
+      // ======================================================================
+      // 7. CONSTRUÇÃO, UPGRADE, DEMOLIÇÃO E SIMULAÇÃO
+      // ======================================================================
+      function countType(type) {
+        let n = 0;
+        for (let x = 0; x < GRID_SIZE; x++)
+          for (let z = 0; z < GRID_SIZE; z++)
+            if (state.grid[x][z]?.type === type) n++;
+        return n;
+      }
+
+      function placeBuilding(gx, gz, type, level = 1, free = false, screenPos = null) {
+        if (state.grid[gx][gz]) return false;
+        const def = BUILDINGS[type];
+        if (!free && state.money < def.cost) {
+          showToast('💸 Dinheiro insuficiente para construir!', 'error');
+          return false;
+        }
+        if (!free) state.money -= def.cost;
+
+        const mesh = createBuildingMesh(type, level);
+        const pos = gridToWorld(gx, gz);
+        mesh.position.set(pos.x, 0, pos.z);
+        mesh.scale.set(0.01, 0.01, 0.01);
+        buildingsGroup.add(mesh);
+        popAnimations.push({ mesh, t: 0 });
+
+        state.grid[gx][gz] = { type, level, mesh };
+        if (!free && screenPos) spawnFloatingText(`-R$ ${def.cost.toLocaleString('pt-BR')}`, screenPos.x, screenPos.y, '#f87171');
+        if (def.isRoad) syncCarsWithRoads();
+        recalculateStats();
+        refresh3DOverlays();
+        return true;
+      }
+
+      function upgradeBuilding(gx, gz) {
+        const c = state.grid[gx][gz];
+        if (!c) return;
+        const def = BUILDINGS[c.type];
+        if (!def.upgradeable || c.level >= 3) return;
+        const cost = Math.round(def.cost * (c.level === 1 ? 0.85 : 1.35));
+        if (state.money < cost) { showToast('💸 Saldo insuficiente para upgrade!', 'error'); return; }
+
+        state.money -= cost;
+        buildingsGroup.remove(c.mesh);
+        c.level += 1;
+        const mesh = createBuildingMesh(c.type, c.level);
+        const pos = gridToWorld(gx, gz);
+        mesh.position.set(pos.x, 0, pos.z);
+        mesh.scale.set(0.01, 0.01, 0.01);
+        buildingsGroup.add(mesh);
+        popAnimations.push({ mesh, t: 0 });
+        c.mesh = mesh;
+
+        showToast(`⬆ ${def.name} evoluído para o Nível ${c.level}!`, 'success');
+        recalculateStats();
+        openInspectCard(gx, gz);
+      }
+
+      function demolishBuilding(gx, gz, screenPos = null) {
+        const c = state.grid[gx][gz];
+        if (!c) return;
+        const def = BUILDINGS[c.type];
+        const refund = Math.round(def.cost * 0.5);
+        state.money += refund;
+        buildingsGroup.remove(c.mesh);
+        state.grid[gx][gz] = null;
+        if (screenPos) spawnFloatingText(`+R$ ${refund.toLocaleString('pt-BR')}`, screenPos.x, screenPos.y, '#34d399');
+        if (def.isRoad) syncCarsWithRoads();
+        closeInspectCard();
+        recalculateStats();
+        refresh3DOverlays();
+      }
+
+      function recalculateStats() {
+        let popCap = 0, energyUse = 0, energyProd = 0, waterUse = 0, waterProd = 0;
+        let jobs = 0, income = 0, upkeep = 0;
+        let healthCov = 0, eduCov = 0, secCov = 0, envBonus = 30, happyBonus = 0;
+
+        for (let x = 0; x < GRID_SIZE; x++) {
+          for (let z = 0; z < GRID_SIZE; z++) {
+            const c = state.grid[x][z];
+            if (!c) continue;
+            const d = BUILDINGS[c.type];
+            const mult = 1 + (c.level - 1) * 0.65;
+            upkeep += d.upkeep || 0;
+            if (d.popCap) popCap += Math.round(d.popCap * mult);
+            if (d.energyUse) energyUse += Math.round(d.energyUse * mult);
+            if (d.energyProd) energyProd += d.energyProd;
+            if (d.waterUse) waterUse += Math.round(d.waterUse * mult);
+            if (d.waterProd) waterProd += d.waterProd;
+            if (d.jobs) jobs += Math.round(d.jobs * mult);
+            if (d.income) income += Math.round(d.income * mult);
+            if (d.healthCover) healthCov += d.healthCover;
+            if (d.eduCover) eduCov += d.eduCover;
+            if (d.secCover) secCov += d.secCover;
+            if (d.envBonus) envBonus += d.envBonus;
+            if (d.happyBonus) happyBonus += d.happyBonus;
+          }
+        }
+
+        state.popCap = popCap;
+        if (state.population > popCap) state.population = popCap;
+        state.energyUse = energyUse;
+        state.energyProd = energyProd;
+        state.waterUse = waterUse;
+        state.waterProd = waterProd;
+        state.jobsTotal = jobs;
+
+        const workforce = Math.max(1, Math.round(state.population * 0.6));
+        state.jobRate = Math.min(100, Math.round((jobs / workforce) * 100));
+
+        const refPop = Math.max(50, state.population);
+        state.indices.health = Math.min(100, Math.round((healthCov / refPop) * 100));
+        state.indices.edu = Math.min(100, Math.round((eduCov / refPop) * 100));
+        state.indices.sec = Math.min(100, Math.round((secCov / refPop) * 100));
+        state.indices.env = Math.min(100, Math.round(envBonus));
+
+        // Penalidades se faltar energia ou água
+        const energyPenalty = energyUse > energyProd ? 18 : 0;
+        const waterPenalty = waterUse > waterProd ? 18 : 0;
+        const taxPenalty = (state.taxRate - 10) * 2.2;
+        const avgSvc = (state.indices.health + state.indices.edu + state.indices.sec + state.indices.env) / 4;
+
+        state.happiness = Math.max(5, Math.min(100, Math.round(45 + avgSvc * 0.45 + happyBonus * 0.6 - taxPenalty - energyPenalty - waterPenalty)));
+
+        // Demanda RCI
+        state.rci.r = Math.max(15, Math.min(100, Math.round((state.jobRate * 0.7) + (state.happiness * 0.3) - (popCap - state.population) * 0.3)));
+        state.rci.c = Math.max(15, Math.min(100, Math.round(50 + (state.population * 0.25) - (jobs * 0.35))));
+        state.rci.i = Math.max(15, Math.min(100, Math.round(45 + (state.population * 0.2) - (countType('tech_hub') * 15))));
+
+        // Finanças
+        const eduMult = 1 + (state.indices.edu / 100) * 0.25;
+        const taxRev = Math.round(state.population * (state.taxRate * 0.75) * eduMult);
+        state.lastRevenue = taxRev + income;
+        state.lastExpenses = upkeep;
+        state.lastCashflow = state.lastRevenue - state.lastExpenses;
+
+        updateHUD();
+      }
+
+      const MAYOR_DECISIONS = [
+        {
+          text: 'Empresas locais pedem incentivo fiscal para abrir novas vagas.',
+          optA: 'Conceder (-R$ 1.500, +8% Sat.)',
+          optB: 'Recusar (+R$ 500)',
+          runA: () => { state.money -= 1500; state.happiness = Math.min(100, state.happiness + 8); addNews('🤝 Incentivo aprovado! Comércio comemora.'); },
+          runB: () => { state.money += 500; addNews('💼 Prefeitura manteve arrecadação integral.'); }
+        },
+        {
+          text: 'Organizadores propõem um Festival Cultural no centro neste mês.',
+          optA: 'Patrocinar (-R$ 1.200, +10% Sat.)',
+          optB: 'Adiar',
+          runA: () => { state.money -= 1200; state.happiness = Math.min(100, state.happiness + 10); addNews('🎉 Festival Cultural foi um sucesso!'); },
+          runB: () => { addNews('📅 Festival adiado para o próximo semestre.'); }
+        }
+      ];
+
+      function simulateMonth() {
+        state.month += 1;
+        if (state.month >= 12) { state.month = 0; state.year += 1; }
+
+        recalculateStats();
+
+        const freeSpace = state.popCap - state.population;
+        let growth = 0;
+        if (freeSpace > 0 && state.happiness >= 45 && state.energyProd >= state.energyUse && state.waterProd >= state.waterUse) {
+          growth = Math.max(1, Math.min(freeSpace, Math.round((5 + freeSpace * 0.16) * (state.happiness / 80))));
+        } else if (state.happiness < 35 && state.population > 0) {
+          growth = -Math.max(1, Math.round(state.population * 0.05));
+        }
+
+        state.population = Math.max(0, Math.min(state.popCap, state.population + growth));
+        state.lastPopGrowth = growth;
+        state.money += state.lastCashflow;
+
+        state.history.push({
+          label: `${MONTHS_PT[state.month]}/${String(state.year).slice(-2)}`,
+          pop: state.population,
+          happy: state.happiness,
+          rev: state.lastRevenue,
+          exp: state.lastExpenses,
+          bal: state.lastCashflow,
+          money: Math.max(0, state.money)
+        });
+        if (state.history.length > 24) state.history.shift();
+
+        // Missões
+        state.missions.forEach((m) => {
+          if (!m.done && m.check(state)) {
+            m.done = true;
+            state.money += m.reward;
+            showToast(`🏆 Meta atingida: ${m.title}! (+R$ ${m.reward.toLocaleString('pt-BR')})`, 'success');
+            addNews(`🏆 Meta concluída: ${m.title}. Prêmio de R$ ${m.reward.toLocaleString('pt-BR')}!`);
+          }
+        });
+
+        // Decisão ocasional do prefeito
+        if (!state.activeDecision && Math.random() < 0.22) {
+          const dec = MAYOR_DECISIONS[Math.floor(Math.random() * MAYOR_DECISIONS.length)];
+          state.activeDecision = dec;
+          document.getElementById('decision-text').textContent = dec.text;
+          document.getElementById('decision-opt-a').textContent = dec.optA;
+          document.getElementById('decision-opt-b').textContent = dec.optB;
+          document.getElementById('decision-card').classList.remove('hidden');
+        }
+
+        recalculateStats();
+        if (!document.getElementById('analytics-modal').classList.contains('hidden')) {
+          updateAnalyticsDashboard();
+        }
+      }
+
+      // ======================================================================
+      // 8. GRÁFICOS GRANDES (CHART.JS v4) & PAINEL ANALÍTICO
+      // ======================================================================
+      let chartPopHappy = null;
+      let chartFinance = null;
+      let chartRadar = null;
+      let chartComp = null;
+
+      Chart.defaults.color = '#cbd5e1';
+      Chart.defaults.font.family = 'Inter, sans-serif';
+      Chart.defaults.font.size = 12;
+
+      function updateAnalyticsDashboard() {
+        document.getElementById('analytics-city-name').textContent = state.cityName;
+
+        // Resumo Executivo
+        const gdp = Math.round(state.lastRevenue * 14 + state.population * 120);
+        const perCapita = state.population > 0 ? Math.round(state.lastRevenue / state.population) : 0;
+        const prevPop = state.history.length >= 2 ? state.history[state.history.length - 2].pop : state.population;
+        const growthPct = prevPop > 0 ? (((state.population - prevPop) / prevPop) * 100).toFixed(1) : '0.0';
+        const unemp = Math.max(0, 100 - state.jobRate);
+        const balE = state.energyProd - state.energyUse;
+        const balW = state.waterProd - state.waterUse;
+
+        document.getElementById('exec-gdp').textContent = `R$ ${gdp.toLocaleString('pt-BR')}`;
+        document.getElementById('exec-percapita').textContent = `R$ ${perCapita}`;
+        document.getElementById('exec-growth').textContent = `${Number(growthPct) >= 0 ? '+' : ''}${growthPct}%`;
+        document.getElementById('exec-unemp').textContent = `${unemp}%`;
+        document.getElementById('exec-energy').textContent = `${balE >= 0 ? '+' : ''}${balE} MW`;
+        document.getElementById('exec-water').textContent = `${balW >= 0 ? '+' : ''}${balW} kL`;
+
+        const labels = state.history.map((h) => h.label);
+        const popData = state.history.map((h) => h.pop);
+        const happyData = state.history.map((h) => h.happy);
+        const revData = state.history.map((h) => h.rev);
+        const expData = state.history.map((h) => h.exp);
+        const moneyData = state.history.map((h) => h.money);
+
+        // 1. População vs Satisfação
+        if (!chartPopHappy) {
+          chartPopHappy = new Chart(document.getElementById('chart-pop-happy'), {
+            type: 'line',
+            data: {
+              labels,
+              datasets: [
+                { label: 'População (hab)', data: popData, borderColor: '#38bdf8', backgroundColor: 'rgba(56,189,248,0.16)', fill: true, tension: 0.35, yAxisID: 'y', borderWidth: 3 },
+                { label: 'Satisfação (%)', data: happyData, borderColor: '#10b981', backgroundColor: 'rgba(16,185,129,0.1)', tension: 0.35, yAxisID: 'y1', borderWidth: 3 }
+              ]
+            },
+            options: {
+              responsive: true, maintainAspectRatio: false,
+              interaction: { mode: 'index', intersect: false },
+              scales: {
+                y: { type: 'linear', position: 'left', grid: { color: 'rgba(148,163,184,0.12)' }, title: { display: true, text: 'Habitantes' } },
+                y1: { type: 'linear', position: 'right', min: 0, max: 100, grid: { drawOnChartArea: false }, title: { display: true, text: 'Satisfação (%)' } }
+              }
+            }
+          });
+        } else {
+          chartPopHappy.data.labels = labels;
+          chartPopHappy.data.datasets[0].data = popData;
+          chartPopHappy.data.datasets[1].data = happyData;
+          chartPopHappy.update();
+        }
+
+        // 2. Finanças
+        if (!chartFinance) {
+          chartFinance = new Chart(document.getElementById('chart-finance'), {
+            data: {
+              labels,
+              datasets: [
+                { type: 'bar', label: 'Receitas (R$)', data: revData, backgroundColor: 'rgba(16,185,129,0.75)', borderRadius: 6, yAxisID: 'y' },
+                { type: 'bar', label: 'Despesas (R$)', data: expData, backgroundColor: 'rgba(244,63,94,0.75)', borderRadius: 6, yAxisID: 'y' },
+                { type: 'line', label: 'Saldo em Caixa (R$)', data: moneyData, borderColor: '#fbbf24', borderWidth: 3, tension: 0.3, yAxisID: 'y1' }
+              ]
+            },
+            options: {
+              responsive: true, maintainAspectRatio: false,
+              interaction: { mode: 'index', intersect: false },
+              scales: {
+                y: { position: 'left', grid: { color: 'rgba(148,163,184,0.12)' }, title: { display: true, text: 'Fluxo Mensal (R$)' } },
+                y1: { position: 'right', grid: { drawOnChartArea: false }, title: { display: true, text: 'Caixa Total (R$)' } }
+              }
+            }
+          });
+        } else {
+          chartFinance.data.labels = labels;
+          chartFinance.data.datasets[0].data = revData;
+          chartFinance.data.datasets[1].data = expData;
+          chartFinance.data.datasets[2].data = moneyData;
+          chartFinance.update();
+        }
+
+        // 3. Radar
+        const energyScore = state.energyUse > 0 ? Math.min(100, Math.round((state.energyProd / state.energyUse) * 100)) : 100;
+        const waterScore = state.waterUse > 0 ? Math.min(100, Math.round((state.waterProd / state.waterUse) * 100)) : 100;
+        const radarVals = [state.indices.health, state.indices.edu, state.indices.sec, state.indices.env, energyScore, waterScore, state.jobRate];
+
+        if (!chartRadar) {
+          chartRadar = new Chart(document.getElementById('chart-radar'), {
+            type: 'radar',
+            data: {
+              labels: ['Saúde', 'Educação', 'Segurança', 'Meio Ambiente', 'Energia', 'Água', 'Emprego'],
+              datasets: [{
+                label: 'Desempenho Atual (%)',
+                data: radarVals,
+                backgroundColor: 'rgba(56, 189, 248, 0.25)',
+                borderColor: '#38bdf8',
+                pointBackgroundColor: '#38bdf8',
+                borderWidth: 2.5
+              }]
+            },
+            options: {
+              responsive: true, maintainAspectRatio: false,
+              scales: { r: { min: 0, max: 100, grid: { color: 'rgba(148,163,184,0.2)' }, angleLines: { color: 'rgba(148,163,184,0.2)' }, pointLabels: { font: { size: 12, weight: 'bold' } } } }
+            }
+          });
+        } else {
+          chartRadar.data.datasets[0].data = radarVals;
+          chartRadar.update();
+        }
+
+        // 4. Composição das Construções
+        const counts = { infra: 0, res: 0, com: 0, svc: 0, fun: 0 };
+        for (let x = 0; x < GRID_SIZE; x++)
+          for (let z = 0; z < GRID_SIZE; z++)
+            if (state.grid[x][z]) counts[BUILDINGS[state.grid[x][z].type].cat]++;
+
+        const compData = [counts.infra, counts.res, counts.com, counts.svc, counts.fun];
+        if (!chartComp) {
+          chartComp = new Chart(document.getElementById('chart-composition'), {
+            type: 'doughnut',
+            data: {
+              labels: ['Infraestrutura', 'Residencial', 'Comércio & Tech', 'Serviços Públicos', 'Lazer & Cultura'],
+              datasets: [{
+                data: compData,
+                backgroundColor: ['#64748b', '#10b981', '#f59e0b', '#38bdf8', '#a855f7'],
+                borderColor: '#0f172a',
+                borderWidth: 3
+              }]
+            },
+            options: {
+              responsive: true, maintainAspectRatio: false,
+              plugins: { legend: { position: 'right', labels: { padding: 16, font: { size: 12, weight: 'bold' } } } }
+            }
+          });
+        } else {
+          chartComp.data.datasets[0].data = compData;
+          chartComp.update();
+        }
+
+        // Tabela de histórico
+        const tbody = document.getElementById('history-table-body');
+        tbody.innerHTML = [...state.history].reverse().slice(0, 12).map((h) => `
+          <tr class="hover:bg-slate-800/60">
+            <td class="py-2 px-3 font-bold text-cyan-300">${h.label}</td>
+            <td class="py-2 px-3">${h.pop.toLocaleString('pt-BR')}</td>
+            <td class="py-2 px-3">${h.happy}%</td>
+            <td class="py-2 px-3 text-emerald-400">+R$ ${h.rev.toLocaleString('pt-BR')}</td>
+            <td class="py-2 px-3 text-rose-400">-R$ ${h.exp.toLocaleString('pt-BR')}</td>
+            <td class="py-2 px-3 font-bold ${h.bal >= 0 ? 'text-emerald-300' : 'text-rose-400'}">${h.bal >= 0 ? '+' : ''}R$ ${h.bal.toLocaleString('pt-BR')}</td>
+            <td class="py-2 px-3 font-bold text-amber-300">R$ ${h.money.toLocaleString('pt-BR')}</td>
+          </tr>
+        `).join('');
+      }
+
+      // ======================================================================
+      // 9. HUD, DOCK DE CATEGORIAS E INTERAÇÕES
+      // ======================================================================
+      function renderDockItems() {
+        const dock = document.getElementById('dock-items');
+        const entries = Object.entries(BUILDINGS).filter(([, d]) => d.cat === state.activeCategory);
+        dock.innerHTML = entries.map(([key, d]) => `
+          <button class="tool-btn ${state.selectedTool === key ? 'active' : ''} flex flex-col items-center justify-center px-2.5 py-1.5 rounded-xl border border-transparent min-w-[78px]" data-tool="${key}">
+            <span class="text-lg">${d.icon}</span>
+            <span class="text-[10px] font-bold text-slate-200 whitespace-nowrap">${d.name}</span>
+            <span class="text-[9px] text-emerald-400 font-semibold">R$ ${d.cost.toLocaleString('pt-BR')}</span>
+          </button>
+        `).join('');
+
+        dock.querySelectorAll('.tool-btn').forEach((btn) => {
+          btn.addEventListener('click', () => selectTool(btn.dataset.tool));
+        });
+      }
+
+      function selectTool(tool) {
+        state.selectedTool = tool;
+        document.querySelectorAll('.tool-btn').forEach((b) => b.classList.toggle('active', b.dataset.tool === tool));
+        const tip = document.getElementById('tool-tooltip');
+        if (tool === 'inspect') {
+          tip.textContent = '🔍 Clique em qualquer construção para ver ficha técnica, fazer Upgrade ou Demolir.';
+          tip.classList.remove('hidden');
+        } else if (tool === 'demolish') {
+          tip.textContent = '💣 Clique em uma construção para demolir (reembolso de 50%).';
+          tip.classList.remove('hidden');
+        } else {
+          const d = BUILDINGS[tool];
+          tip.textContent = `${d.icon} ${d.name} (R$ ${d.cost.toLocaleString('pt-BR')}) — ${d.desc}`;
+          tip.classList.remove('hidden');
+        }
+        if (tool !== 'inspect') closeInspectCard();
+      }
+
+      function updateHUD() {
+        document.getElementById('hud-money').textContent = `R$ ${state.money.toLocaleString('pt-BR')}`;
+        const cf = document.getElementById('hud-cashflow');
+        cf.textContent = `${state.lastCashflow >= 0 ? '+' : ''}R$ ${state.lastCashflow.toLocaleString('pt-BR')}/mês`;
+        cf.className = `text-[10px] font-semibold ${state.lastCashflow >= 0 ? 'text-emerald-300' : 'text-rose-400'}`;
+
+        document.getElementById('hud-pop').textContent = state.population.toLocaleString('pt-BR');
+        document.getElementById('hud-cap').textContent = state.popCap.toLocaleString('pt-BR');
+        document.getElementById('hud-pop-growth').textContent = `${state.lastPopGrowth >= 0 ? '+' : ''}${state.lastPopGrowth}/mês`;
+
+        const hEl = document.getElementById('hud-happy');
+        hEl.textContent = `${state.happiness}%`;
+        hEl.className = `text-xs sm:text-sm font-extrabold leading-tight ${state.happiness >= 75 ? 'text-emerald-400' : state.happiness >= 50 ? 'text-amber-400' : 'text-rose-400'}`;
+        document.getElementById('hud-happy-icon').textContent = state.happiness >= 75 ? '😄' : state.happiness >= 50 ? '🙂' : '😟';
+
+        const eEl = document.getElementById('hud-energy');
+        eEl.textContent = `${state.energyUse}/${state.energyProd} MW`;
+        eEl.className = `text-xs sm:text-sm font-extrabold leading-tight ${state.energyUse <= state.energyProd ? 'text-amber-300' : 'text-rose-400'}`;
+
+        const wEl = document.getElementById('hud-water');
+        wEl.textContent = `${state.waterUse}/${state.waterProd} kL`;
+        wEl.className = `text-xs sm:text-sm font-extrabold leading-tight ${state.waterUse <= state.waterProd ? 'text-sky-300' : 'text-rose-400'}`;
+
+        document.getElementById('hud-jobs').textContent = `${state.jobRate}%`;
+        document.getElementById('hud-date').textContent = `${MONTHS_PT[state.month]} / ${state.year}`;
+
+        // Nível da cidade
+        let cur = CITY_LEVELS[0], nxt = CITY_LEVELS[1];
+        for (let i = 0; i < CITY_LEVELS.length; i++) {
+          if (state.population >= CITY_LEVELS[i].minPop) { cur = CITY_LEVELS[i]; nxt = CITY_LEVELS[i + 1] || null; }
+        }
+        document.getElementById('city-level-badge').textContent = cur.name;
+        document.getElementById('city-level-next').textContent = nxt ? `Próx: ${nxt.minPop} hab` : 'Nível Máximo!';
+
+        // RCI & Índices
+        document.getElementById('rci-r').style.height = `${state.rci.r}%`;
+        document.getElementById('rci-c').style.height = `${state.rci.c}%`;
+        document.getElementById('rci-i').style.height = `${state.rci.i}%`;
+
+        const setBar = (id, v) => {
+          document.getElementById(`idx-${id}-val`).textContent = `${v}%`;
+          document.getElementById(`idx-${id}-bar`).style.width = `${v}%`;
+        };
+        setBar('health', state.indices.health);
+        setBar('edu', state.indices.edu);
+        setBar('sec', state.indices.sec);
+        setBar('env', state.indices.env);
+
+        document.getElementById('missions-list').innerHTML = state.missions.map((m) => `
+          <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl border text-[11px] ${m.done ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-200' : 'bg-slate-800/70 border-slate-700/60 text-slate-200'}">
+            <span class="${m.done ? 'line-through opacity-80' : ''}">${m.done ? '✅' : '⬜'} ${m.title}</span>
+            <span class="font-bold text-amber-300 shrink-0">+R$ ${m.reward.toLocaleString('pt-BR')}</span>
+          </div>
+        `).join('');
+      }
+
+      function addNews(msg) {
+        state.news.unshift({ date: `${MONTHS_PT[state.month]}/${String(state.year).slice(-2)}`, msg });
+        if (state.news.length > 14) state.news.pop();
+        document.getElementById('news-list').innerHTML = state.news.map((n) => `
+          <div class="text-[11px] bg-slate-800/60 border border-slate-700/50 rounded-lg px-2.5 py-1.5 text-slate-300">
+            <span class="text-cyan-400 font-bold mr-1">[${n.date}]</span>${n.msg}
+          </div>
+        `).join('');
+      }
+
+      function showToast(text, type = 'info') {
+        const el = document.createElement('div');
+        const cls = type === 'success' ? 'border-emerald-400/50 text-emerald-200' : type === 'error' ? 'border-rose-400/50 text-rose-200' : 'border-cyan-400/50 text-cyan-100';
+        el.className = `toast-item glass rounded-xl px-4 py-2 text-xs font-bold border ${cls}`;
+        el.textContent = text;
+        document.getElementById('toast-container').appendChild(el);
+        setTimeout(() => el.remove(), 3000);
+      }
+
+      function spawnFloatingText(text, x, y, color = '#34d399') {
+        const el = document.createElement('div');
+        el.className = 'floating-text';
+        el.style.left = `${x}px`;
+        el.style.top = `${y}px`;
+        el.style.color = color;
+        el.textContent = text;
+        document.body.appendChild(el);
+        setTimeout(() => el.remove(), 1400);
+      }
+
+      function openInspectCard(gx, gz) {
+        const c = state.grid[gx][gz];
+        if (!c) { closeInspectCard(); return; }
+        state.inspectedCell = { gx, gz };
+        const d = BUILDINGS[c.type];
+        document.getElementById('inspect-icon').textContent = d.icon;
+        document.getElementById('inspect-title').textContent = d.name;
+        document.getElementById('inspect-level').textContent = d.upgradeable ? `Nível ${c.level} / 3` : 'Estrutura Padrão';
+        document.getElementById('inspect-desc').textContent = d.desc;
+
+        const mult = 1 + (c.level - 1) * 0.65;
+        const stats = [];
+        if (d.popCap) stats.push(`<div class="bg-slate-800/80 rounded-lg p-2"><span class="text-slate-400 block text-[10px]">Moradores</span><strong class="text-cyan-300">${Math.round(d.popCap * mult)} hab</strong></div>`);
+        if (d.jobs) stats.push(`<div class="bg-slate-800/80 rounded-lg p-2"><span class="text-slate-400 block text-[10px]">Empregos</span><strong class="text-purple-300">${Math.round(d.jobs * mult)} vagas</strong></div>`);
+        if (d.income) stats.push(`<div class="bg-slate-800/80 rounded-lg p-2"><span class="text-slate-400 block text-[10px]">Receita</span><strong class="text-emerald-300">+R$ ${Math.round(d.income * mult)}/mês</strong></div>`);
+        stats.push(`<div class="bg-slate-800/80 rounded-lg p-2"><span class="text-slate-400 block text-[10px]">Manutenção</span><strong class="text-rose-300">-R$ ${d.upkeep}/mês</strong></div>`);
+        document.getElementById('inspect-stats').innerHTML = stats.join('');
+
+        const upBtn = document.getElementById('inspect-upgrade');
+        if (d.upgradeable && c.level < 3) {
+          const upCost = Math.round(d.cost * (c.level === 1 ? 0.85 : 1.35));
+          upBtn.textContent = `⬆ Upgrade (R$ ${upCost})`;
+          upBtn.classList.remove('hidden');
+        } else {
+          upBtn.classList.add('hidden');
+        }
+        document.getElementById('inspect-card').classList.remove('hidden');
+      }
+
+      function closeInspectCard() {
+        state.inspectedCell = null;
+        document.getElementById('inspect-card').classList.add('hidden');
+      }
+
+      // ======================================================================
+      // 10. ILUMINAÇÃO DINÂMICA (DIA, PÔR DO SOL, NOITE, AUTO)
+      // ======================================================================
+      function applyLighting(phase) {
+        // phase: 0 Dia, 1 Pôr do Sol, 2 Noite
+        if (phase === 0) {
+          scene.background.setHex(0x87ceeb);
+          scene.fog.color.setHex(0x87ceeb);
+          sunLight.color.setHex(0xfffbeb);
+          sunLight.intensity = 1.15;
+          sunLight.position.set(28, 42, 22);
+          hemiLight.intensity = 0.8;
+          sharedWinWarm.emissiveIntensity = 0;
+          sharedWinCool.emissiveIntensity = 0;
+          sharedHeadlightMat.emissiveIntensity = 0;
+        } else if (phase === 1) {
+          scene.background.setHex(0xfb923c);
+          scene.fog.color.setHex(0xf97316);
+          sunLight.color.setHex(0xfdba74);
+          sunLight.intensity = 0.9;
+          sunLight.position.set(-32, 14, 18);
+          hemiLight.intensity = 0.55;
+          sharedWinWarm.emissiveIntensity = 0.45;
+          sharedWinCool.emissiveIntensity = 0.45;
+          sharedHeadlightMat.emissiveIntensity = 0.6;
+        } else {
+          scene.background.setHex(0x090f1f);
+          scene.fog.color.setHex(0x090f1f);
+          sunLight.color.setHex(0x93c5fd);
+          sunLight.intensity = 0.32;
+          sunLight.position.set(16, 28, -20);
+          hemiLight.intensity = 0.25;
+          sharedWinWarm.emissiveIntensity = 1.3;
+          sharedWinCool.emissiveIntensity = 1.2;
+          sharedHeadlightMat.emissiveIntensity = 1.6;
+        }
+      }
+
+      // ======================================================================
+      // 11. BAIRRO INICIAL + 6 MESES DE HISTÓRICO + SAVE/LOAD
+      // ======================================================================
+      function clearCity() {
+        for (let x = 0; x < GRID_SIZE; x++) {
+          for (let z = 0; z < GRID_SIZE; z++) {
+            if (state.grid[x][z]) {
+              buildingsGroup.remove(state.grid[x][z].mesh);
+              state.grid[x][z] = null;
+            }
+          }
+        }
+        animatedBlades.length = 0;
+        animatedFountains.length = 0;
+        animatedBeacons.length = 0;
+        syncCarsWithRoads();
+        closeInspectCard();
+      }
+
+      function buildStarterCity() {
+        clearCity();
+        state.money = 35000;
+        state.population = 68;
+        state.month = 6;
+        state.year = 2026;
+        state.news = [];
+        state.history = [
+          { label: 'Fev/26', pop: 24, happy: 76, rev: 340, exp: 180, bal: 160, money: 32400 },
+          { label: 'Mar/26', pop: 32, happy: 78, rev: 410, exp: 195, bal: 215, money: 32900 },
+          { label: 'Abr/26', pop: 42, happy: 79, rev: 490, exp: 210, bal: 280, money: 33400 },
+          { label: 'Mai/26', pop: 51, happy: 81, rev: 560, exp: 225, bal: 335, money: 33950 },
+          { label: 'Jun/26', pop: 60, happy: 82, rev: 630, exp: 235, bal: 395, money: 34450 },
+          { label: 'Jul/26', pop: 68, happy: 83, rev: 710, exp: 240, bal: 470, money: 35000 }
+        ];
+
+        // Malha central
+        for (let i = 6; i <= 11; i++) placeBuilding(i, 8, 'road', 1, true);
+        for (let j = 6; j <= 11; j++) placeBuilding(8, j, 'road', 1, true);
+
+        // Bairro inicial
+        placeBuilding(7, 7, 'house', 1, true);
+        placeBuilding(9, 7, 'house', 1, true);
+        placeBuilding(7, 9, 'house', 1, true);
+        placeBuilding(9, 9, 'building', 1, true);
+        placeBuilding(10, 7, 'commerce', 1, true);
+        placeBuilding(10, 9, 'park', 1, true);
+        placeBuilding(6, 6, 'power_wind', 1, true);
+        placeBuilding(11, 6, 'water_tower', 1, true);
+
+        addNews('🎉 Bem-vindo ao Metrópole 3D Pro! Clique em "📊 Gráficos e Relatórios" para ver os gráficos grandes.');
+        recalculateStats();
+      }
+
+      // ======================================================================
+      // 12. EVENT LISTENERS
+      // ======================================================================
+      const raycaster = new THREE.Raycaster();
+      const pointer = new THREE.Vector2();
+
+      function getCellFromEvent(clientX, clientY) {
+        const rect = renderer.domElement.getBoundingClientRect();
+        pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+        pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+        raycaster.setFromCamera(pointer, camera);
+        const hits = raycaster.intersectObject(rayPlane);
+        if (hits.length === 0) return null;
+        const p = hits[0].point;
+        const gx = Math.floor((p.x + HALF_GRID) / TILE_SIZE);
+        const gz = Math.floor((p.z + HALF_GRID) / TILE_SIZE);
+        if (gx < 0 || gx >= GRID_SIZE || gz < 0 || gz >= GRID_SIZE) return null;
+        return { gx, gz };
+      }
+
+      function updateGhost(cell) {
+        if (!cell || state.selectedTool === 'inspect') {
+          ghostBox.visible = false;
+          radiusRing.visible = false;
+          return;
+        }
+        const { gx, gz } = cell;
+        const pos = gridToWorld(gx, gz);
+        ghostBox.position.set(pos.x, 0.2, pos.z);
+        ghostBox.visible = true;
+
+        const existing = state.grid[gx][gz];
+        if (state.selectedTool === 'demolish') {
+          ghostMat.color.setHex(existing ? 0xef4444 : 0x64748b);
+          radiusRing.visible = false;
+        } else {
+          const def = BUILDINGS[state.selectedTool];
+          const valid = !existing && state.money >= def.cost;
+          ghostMat.color.setHex(valid ? 0x22c55e : 0xef4444);
+          if (def.radius) {
+            radiusRing.position.set(pos.x, 0.09, pos.z);
+            radiusRing.scale.set(def.radius * TILE_SIZE, def.radius * TILE_SIZE, 1);
+            radiusRing.visible = true;
+          } else {
+            radiusRing.visible = false;
+          }
+        }
+      }
+
+      const domEl = renderer.domElement;
+      domEl.addEventListener('contextmenu', (e) => e.preventDefault());
+
+      domEl.addEventListener('pointerdown', (e) => {
+        camCtrl.lastX = e.clientX;
+        camCtrl.lastY = e.clientY;
+        if (e.button === 2 || e.button === 1) {
+          camCtrl.isDragging = true;
+          camCtrl.dragMode = e.button === 1 ? 'pan' : 'rotate';
+          return;
+        }
+        if (e.button === 0) {
+          const cell = getCellFromEvent(e.clientX, e.clientY);
+          if (!cell) return;
+          if (state.selectedTool === 'inspect') openInspectCard(cell.gx, cell.gz);
+          else if (state.selectedTool === 'demolish') demolishBuilding(cell.gx, cell.gz, { x: e.clientX, y: e.clientY });
+          else placeBuilding(cell.gx, cell.gz, state.selectedTool, 1, false, { x: e.clientX, y: e.clientY });
+        }
+      });
+
+      window.addEventListener('pointermove', (e) => {
+        if (camCtrl.isDragging) {
+          const dx = e.clientX - camCtrl.lastX;
+          const dy = e.clientY - camCtrl.lastY;
+          camCtrl.lastX = e.clientX;
+          camCtrl.lastY = e.clientY;
+          if (camCtrl.dragMode === 'rotate') {
+            camCtrl.desiredTheta -= dx * 0.007;
+            camCtrl.desiredPhi = Math.max(0.32, Math.min(Math.PI / 2.15, camCtrl.desiredPhi - dy * 0.006));
+          } else {
+            camCtrl.desiredTarget.x -= dx * 0.04;
+            camCtrl.desiredTarget.z -= dy * 0.04;
+          }
+          return;
+        }
+        updateGhost(getCellFromEvent(e.clientX, e.clientY));
+      });
+
+      window.addEventListener('pointerup', () => (camCtrl.isDragging = false));
+      domEl.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        camCtrl.desiredRadius = Math.max(15, Math.min(68, camCtrl.desiredRadius + e.deltaY * 0.028));
+      }, { passive: false });
+
+      window.addEventListener('keydown', (e) => {
+        if (document.activeElement.tagName === 'INPUT') return;
+        camCtrl.keys[e.code] = true;
+        if (e.key === 'Escape') {
+          selectTool('inspect');
+          document.getElementById('analytics-modal').classList.add('hidden');
+          document.getElementById('analytics-modal').classList.remove('flex');
+        }
+      });
+      window.addEventListener('keyup', (e) => (camCtrl.keys[e.code] = false));
+
+      // Botões de abas de categoria
+      document.querySelectorAll('.cat-tab').forEach((tab) => {
+        tab.addEventListener('click', () => {
+          document.querySelectorAll('.cat-tab').forEach((t) => t.classList.remove('active'));
+          tab.classList.add('active');
+          state.activeCategory = tab.dataset.cat;
+          renderDockItems();
+        });
+      });
+
+      document.querySelector('[data-tool="inspect"]').addEventListener('click', () => selectTool('inspect'));
+      document.querySelector('[data-tool="demolish"]').addEventListener('click', () => selectTool('demolish'));
+
+      // Modal Analítico
+      const analyticsModal = document.getElementById('analytics-modal');
+      const openAnalytics = () => {
+        analyticsModal.classList.remove('hidden');
+        analyticsModal.classList.add('flex');
+        setTimeout(updateAnalyticsDashboard, 40);
+      };
+      document.getElementById('btn-open-analytics').addEventListener('click', openAnalytics);
+      document.getElementById('btn-open-analytics-dock').addEventListener('click', openAnalytics);
+      document.getElementById('btn-close-analytics').addEventListener('click', () => {
+        analyticsModal.classList.add('hidden');
+        analyticsModal.classList.remove('flex');
+      });
+
+      // Velocidade
+      document.querySelectorAll('.speed-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.speed = Number(btn.dataset.speed);
+          document.querySelectorAll('.speed-btn').forEach((b) => (b.className = 'speed-btn px-2 py-1 rounded-lg text-[11px] font-bold text-slate-300 hover:text-white'));
+          btn.className = 'speed-btn px-2 py-1 rounded-lg text-[11px] font-bold bg-cyan-500 text-slate-950';
+        });
+      });
+
+      // Overlays 3D
+      document.getElementById('overlay-select').addEventListener('change', (e) => {
+        state.overlayMode = e.target.value;
+        refresh3DOverlays();
+      });
+
+      // Iluminação
+      const timeLabels = ['☀️ Dia', '🌅 Pôr do Sol', '🌙 Noite', '🔄 Auto'];
+      document.getElementById('btn-time-mode').addEventListener('click', (e) => {
+        state.timeMode = (state.timeMode + 1) % 4;
+        e.currentTarget.textContent = timeLabels[state.timeMode];
+        if (state.timeMode < 3) applyLighting(state.timeMode);
+      });
+
+      // Painel lateral
+      const mayorPanel = document.getElementById('mayor-panel');
+      document.getElementById('btn-toggle-panel').addEventListener('click', () => mayorPanel.classList.toggle('collapsed'));
+      document.getElementById('btn-close-panel').addEventListener('click', () => mayorPanel.classList.add('collapsed'));
+
+      // Impostos
+      const taxNames = { 6: 'Baixo', 10: 'Padrão', 15: 'Alto', 20: 'Pesado' };
+      document.querySelectorAll('.tax-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.taxRate = Number(btn.dataset.tax);
+          document.getElementById('tax-val').textContent = `${state.taxRate}% (${taxNames[state.taxRate]})`;
+          document.querySelectorAll('.tax-btn').forEach((b) => (b.className = 'tax-btn py-1.5 rounded-lg text-[11px] font-bold bg-slate-900 text-slate-300 border border-slate-700 hover:border-cyan-400 transition'));
+          btn.className = 'tax-btn py-1.5 rounded-lg text-[11px] font-bold bg-cyan-500 text-slate-950 border border-cyan-400 transition';
+          recalculateStats();
+        });
+      });
+
+      // Decisões do prefeito
+      document.getElementById('decision-opt-a').addEventListener('click', () => {
+        if (state.activeDecision) state.activeDecision.runA();
+        state.activeDecision = null;
+        document.getElementById('decision-card').classList.add('hidden');
+        recalculateStats();
+      });
+      document.getElementById('decision-opt-b').addEventListener('click', () => {
+        if (state.activeDecision) state.activeDecision.runB();
+        state.activeDecision = null;
+        document.getElementById('decision-card').classList.add('hidden');
+        recalculateStats();
+      });
+
+      // Inspeção
+      document.getElementById('inspect-close').addEventListener('click', closeInspectCard);
+      document.getElementById('inspect-upgrade').addEventListener('click', () => { if (state.inspectedCell) upgradeBuilding(state.inspectedCell.gx, state.inspectedCell.gz); });
+      document.getElementById('inspect-demolish').addEventListener('click', () => { if (state.inspectedCell) demolishBuilding(state.inspectedCell.gx, state.inspectedCell.gz); });
+
+      // Câmera botões
+      document.getElementById('cam-rot-left').addEventListener('click', () => (camCtrl.desiredTheta -= Math.PI / 4));
+      document.getElementById('cam-rot-right').addEventListener('click', () => (camCtrl.desiredTheta += Math.PI / 4));
+      document.getElementById('cam-zoom-in').addEventListener('click', () => (camCtrl.desiredRadius = Math.max(15, camCtrl.desiredRadius - 6)));
+      document.getElementById('cam-zoom-out').addEventListener('click', () => (camCtrl.desiredRadius = Math.min(68, camCtrl.desiredRadius + 6)));
+      document.getElementById('cam-reset').addEventListener('click', () => {
+        camCtrl.desiredTheta = Math.PI / 4;
+        camCtrl.desiredPhi = Math.PI / 3.0;
+        camCtrl.desiredRadius = 42;
+        camCtrl.desiredTarget.set(0, 0, 0);
+      });
+
+      // Salvar / Carregar / Reiniciar
+      document.getElementById('city-name-input').addEventListener('input', (e) => (state.cityName = e.target.value.trim() || 'Nova Metrópole'));
+
+      document.getElementById('btn-save-city').addEventListener('click', () => {
+        const items = [];
+        for (let x = 0; x < GRID_SIZE; x++)
+          for (let z = 0; z < GRID_SIZE; z++)
+            if (state.grid[x][z]) items.push({ x, z, type: state.grid[x][z].type, level: state.grid[x][z].level });
+        localStorage.setItem('metropole3d_pro_save', JSON.stringify({
+          cityName: state.cityName, money: state.money, population: state.population,
+          taxRate: state.taxRate, month: state.month, year: state.year, history: state.history, items
+        }));
+        showToast('💾 Cidade salva com sucesso!', 'success');
+      });
+
+      document.getElementById('btn-load-city').addEventListener('click', () => {
+        const raw = localStorage.getItem('metropole3d_pro_save');
+        if (!raw) { showToast('Nenhum salvamento encontrado.', 'error'); return; }
+        const data = JSON.parse(raw);
+        clearCity();
+        state.cityName = data.cityName || 'Nova Metrópole';
+        document.getElementById('city-name-input').value = state.cityName;
+        state.money = data.money ?? 35000;
+        state.population = data.population ?? 60;
+        state.month = data.month ?? 6;
+        state.year = data.year ?? 2026;
+        state.history = data.history || [];
+        (data.items || []).forEach((it) => placeBuilding(it.x, it.z, it.type, it.level, true));
+        recalculateStats();
+        showToast('📂 Cidade carregada!', 'success');
+      });
+
+      document.getElementById('btn-reset-city').addEventListener('click', () => {
+        buildStarterCity();
+        showToast('🔄 Bairro inicial reiniciado!', 'info');
+      });
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      // ======================================================================
+      // 13. LOOP PRINCIPAL
+      // ======================================================================
+      let lastTime = performance.now();
+      let simAcc = 0;
+      let autoCycleAcc = 0;
+
+      function animate(now) {
+        requestAnimationFrame(animate);
+        const dt = Math.min(0.1, (now - lastTime) / 1000);
+        lastTime = now;
+
+        updateCamera(dt);
+        waterMesh.position.y = -1.4 + Math.sin(now * 0.0018) * 0.08;
+
+        clouds.forEach((c) => {
+          c.position.x += c.userData.speed * dt;
+          if (c.position.x > 48) c.position.x = -48;
+        });
+
+        // Animações das edificações
+        animatedBlades.forEach((hub) => (hub.rotation.z -= dt * 2.6));
+        animatedFountains.forEach((jet) => (jet.scale.y = 0.85 + Math.sin(now * 0.008) * 0.22));
+        animatedBeacons.forEach((b) => (b.material.emissiveIntensity = Math.sin(now * 0.009) > 0 ? 1.8 : 0.1));
+
+        // Pop-in
+        for (let i = popAnimations.length - 1; i >= 0; i--) {
+          const a = popAnimations[i];
+          a.t += dt * 4.2;
+          if (a.t >= 1) { a.mesh.scale.set(1, 1, 1); popAnimations.splice(i, 1); }
+          else {
+            const s = 1 - Math.pow(1 - a.t, 3) + Math.sin(a.t * Math.PI) * 0.12;
+            a.mesh.scale.set(s, s, s);
+          }
+        }
+
+        updateCars(dt);
+
+        if (state.timeMode === 3) {
+          autoCycleAcc += dt;
+          if (autoCycleAcc >= 14) {
+            autoCycleAcc = 0;
+            state.autoTimePhase = (state.autoTimePhase + 1) % 3;
+            applyLighting(state.autoTimePhase);
+          }
+        }
+
+        if (state.speed > 0) {
+          simAcc += dt * state.speed;
+          if (simAcc >= 3.2) {
+            simAcc = 0;
+            simulateMonth();
+          }
+        }
+
+        renderer.render(scene, camera);
+      }
+
+      window.onload = function () {
+        renderDockItems();
+        buildStarterCity();
+        selectTool('inspect');
+        applyLighting(0);
+        requestAnimationFrame(animate);
+      };
+    })();
+  </script>
+</body>
+</html>
